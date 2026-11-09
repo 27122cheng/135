@@ -36,7 +36,12 @@ export function levelEvidence(signal: TradeSignal): LevelEvidence | null {
   const structures = [...(signal.entry_structures ?? [])].sort((a, b) => a.distance_pct - b.distance_pct);
   const nearest = structures[0];
   if (nearest) {
-    entry.push(`結構：${nearest.timeframe} ${nearest.type} ${fmt(nearest.price)}（距 ${nearest.distance_pct}%，測試 ${nearest.strength} 次）`);
+    const rel = nearest.reliability;
+    entry.push(
+      `結構：${nearest.timeframe} ${nearest.type} ${fmt(nearest.price)}（距 ${nearest.distance_pct}%，測試 ${nearest.strength} 次` +
+        (rel && rel.rate !== null ? `，過去守住 ${rel.rate}%（${rel.held}/${rel.held + rel.broke}）` : "") +
+        ")",
+    );
     const second = structures[1];
     if (second && second.distance_pct <= 1.5) entry.push(`疊加：${second.timeframe} ${second.type} ${fmt(second.price)}，雙重支撐／壓力`);
   } else {

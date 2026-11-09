@@ -1676,6 +1676,11 @@ export function SignalCard({ signal }: { signal: TradeSignal }) {
                     {s.role === "support" ? "支撐" : "壓力"}
                   </span>
                   <span className="ml-1.5 text-amber-500">{"★".repeat(s.strength)}</span>
+                  {s.reliability && s.reliability.rate !== null && (
+                    <span className={`ml-1.5 ${s.reliability.rate >= 60 ? "text-emerald-400/80" : s.reliability.rate < 50 ? "text-red-400/80" : "text-neutral-500"}`}>
+                      守住 {s.reliability.rate}%（{s.reliability.held}/{s.reliability.held + s.reliability.broke}）
+                    </span>
+                  )}
                 </span>
                 <span className="shrink-0 font-mono text-neutral-300">
                   {formatPrice(s.price)}

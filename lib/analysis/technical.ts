@@ -1,5 +1,6 @@
 import type { BiasItem, EntryStructure, PathObstacle, Timeframe } from "@/types/signal";
 import type { Candle } from "../data-sources/ohlcv";
+import { levelReliability } from "./level-reliability";
 import { efficiencyRatio, ema, findSwingPoints, macd, rsi, strengthFromTouches, countTouches } from "./indicators";
 import { candleSignals, falseBreakSignal, unfilledGapSignal } from "./candles";
 import { clusterSwings, collectSwings, describeLevel, levelTolerance, type PriceLevel } from "./levels";
@@ -430,6 +431,15 @@ export function analyzeTechnical(
   // Unfilled gaps are position information, not a vote — see the module note.
   const gapItem = unfilledGapSignal("D1", d1);
   if (gapItem) biasItems.push(gapItem);
+
+  // 可靠度 — how often each level held when visited, on its own timeframe's
+  // bars. Measured, so the card can say 「守住 7/9」 beside 「測試 3 次」.
+  for (const st of entryStructures) {
+    const bars = st.timeframe === "H4" ? candlesByTf.H4 : d1;
+    if (!bars) continue;
+    const r = levelReliability(bars, st.price, st.role, atrForLevels ?? atrD1);
+    if (r.touches > 0) st.reliability = r;
+  }
 
   return { biasItems, entryStructures, pathObstacles, atrD1 };
 }

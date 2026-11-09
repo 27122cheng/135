@@ -118,15 +118,17 @@ export function entryChecklist(signal: TradeSignal): EntryChecklist {
     const nearest = structures.length > 0 ? Math.min(...structures.map((s) => s.distance_pct)) : null;
     const on = structures.filter((s) => s.distance_pct <= ON_STRUCTURE_PCT);
     const style = thesis?.playbook?.entryStyle ?? null;
+    const best = on.sort((a, b) => b.strength - a.strength)[0] ?? structures[0];
+    // A level that broke more often than it held is a place, not a support.
+    const weakHistory = best?.reliability?.rate !== null && best?.reliability?.rate !== undefined && best.reliability.rate < 50;
     const status: StepStatus =
       levels === null
         ? structures.length > 0 ? "warn" : "fail"
-        : on.length > 0 && style !== "fade"
+        : on.length > 0 && style !== "fade" && !weakHistory
           ? "pass"
           : structures.length > 0
             ? "warn"
             : "fail";
-    const best = on.sort((a, b) => b.strength - a.strength)[0] ?? structures[0];
     steps.push({
       n: 3,
       label: "位置",
@@ -135,9 +137,14 @@ export function entryChecklist(signal: TradeSignal): EntryChecklist {
       note:
         (levels ? `進場 ${fmt(levels.entry)}` : "尚無進場價") +
         (best
-          ? `，${best.timeframe} ${best.type} ${fmt(best.price)}（距 ${nearest}%，測試 ${best.strength} 次）`
+          ? `，${best.timeframe} ${best.type} ${fmt(best.price)}（距 ${nearest}%，測試 ${best.strength} 次${
+              best.reliability && best.reliability.rate !== null
+                ? `，過去守住 ${best.reliability.rate}%：${best.reliability.held}/${best.reliability.held + best.reliability.broke}`
+                : ""
+            }）`
           : "，沒有同向結構可依") +
-        (style === "pullback" ? "；回踩打法" : style === "fade" ? "；逆勢打法，位置要更嚴" : ""),
+        (style === "pullback" ? "；回踩打法" : style === "fade" ? "；逆勢打法，位置要更嚴" : "") +
+        (weakHistory ? "；這個位置過去守不住的次數比守住多" : ""),
     });
   }
 

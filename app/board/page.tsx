@@ -55,6 +55,16 @@ interface BoardResponse {
  * board is showing a market that has moved on, and nothing else on the
  * page says so.
  */
+/** 七關 n/7 — green when nothing failed, amber otherwise; red when a step failed outright. */
+function ChecklistChip({ c }: { c: { passed: number; warned: number; failed: number } }) {
+  const tone = c.failed > 0 ? "bg-red-500/10 text-red-300" : c.warned > 0 ? "bg-amber-500/10 text-amber-300" : "bg-emerald-500/10 text-emerald-300";
+  return (
+    <span className={`shrink-0 rounded px-1.5 py-0.5 text-[11px] ${tone}`} title={`進場前七關：${c.passed} 過${c.warned ? ` ${c.warned} 提醒` : ""}${c.failed ? ` ${c.failed} 未過` : ""}`}>
+      七關 {c.passed}/7
+    </span>
+  );
+}
+
 function HealthStrip({ health }: { health: BoardResponse["health"] }) {
   if (!health) return null;
   const age = (iso: string | null) => (iso ? (Date.now() - Date.parse(iso)) / 60_000 : null);
@@ -813,10 +823,12 @@ export default function BoardPage() {
                         加倉 {row.addOns.length}
                       </span>
                     )}
+                    {row.checklist && <ChecklistChip c={row.checklist} />}
                   </>
                 ) : (
                   <>
                     <span className="text-xs text-neutral-500">觀望</span>
+                    {row.checklist && <ChecklistChip c={row.checklist} />}
                     {row.confidence !== null && (
                       <span className="shrink-0 text-[11px] text-neutral-500">
                         信心 {row.confidence}/{CONFIDENT_ENTRY_MIN}

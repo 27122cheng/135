@@ -78,6 +78,11 @@ export interface EntryStructure {
   strength: 1 | 2 | 3;
   /** 距進場價百分比 */
   distance_pct: number;
+  /**
+   * 過去守住的比例 — measured on the level's own history (see
+   * lib/analysis/level-reliability.ts). Optional: rows written before it lack it.
+   */
+  reliability?: { touches: number; held: number; broke: number; rate: number | null };
 }
 
 /** 進場到停利路徑上的「反向」障礙 — 只用來擺 TP，不影響等級 */

@@ -15,6 +15,20 @@ export interface PositioningResult {
 }
 
 /** 籌碼面：CFTC COT 非商業淨部位方向、52週極端值、週變化。*/
+/** Three years of weekly reports — the conventional COT index window. */
+export const COT_INDEX_WEEKS = 156;
+export const COT_INDEX_HIGH = 90;
+export const COT_INDEX_LOW = 10;
+
+/** (latest − min) ÷ (max − min) over the window, 0–100; null when the window is flat. */
+export function cotIndex(nets: number[], latest: number): number | null {
+  if (nets.length === 0) return null;
+  const min = Math.min(...nets);
+  const max = Math.max(...nets);
+  if (!(max > min)) return null;
+  return Math.round(((latest - min) / (max - min)) * 100);
+}
+
 export async function analyzePositioning(
   meta: CommodityMeta,
   config: FundamentalsConfig,
@@ -54,29 +68,35 @@ export async function analyzePositioning(
   });
 
   let extremeDirection: "long" | "short" | null = null;
-  const window = reports.slice(-52);
+  // COT 指數 — where this week's net sits inside the last three years of
+  // nets, 0–100. The old test was "equal to the window's max/min", which a
+  // slowly building position passes only on the single record week; the
+  // index flags the whole crowded zone (≥90 / ≤10) and shows the position
+  // every week as a number the reader can compare across instruments.
+  const window = reports.slice(-COT_INDEX_WEEKS);
   if (window.length >= 10) {
-    const nets = window.map((r) => r.netNonCommercial);
-    const maxNet = Math.max(...nets);
-    const minNet = Math.min(...nets);
-    if (latest.netNonCommercial === maxNet) {
-      extremeDirection = invert > 0 ? "short" : "long";
+    const index = cotIndex(window.map((r) => r.netNonCommercial), latest.netNonCommercial);
+    const crowdedLong = index !== null && index >= COT_INDEX_HIGH;
+    const crowdedShort = index !== null && index <= COT_INDEX_LOW;
+    if (crowdedLong || crowdedShort) {
+      extremeDirection = (crowdedLong ? invert > 0 : invert < 0) ? "short" : "long";
       items.push({
         dimension: "籌碼面",
-        factor: `非商業淨部位處於近 ${window.length} 週最高，籌碼過度偏多需留意獲利了結風險`,
-        direction: invert > 0 ? "short" : "long",
+        key: "cot-extreme",
+        factor: `COT 指數 ${index}（近 ${window.length} 週）：非商業${crowdedLong ? "淨多" : "淨空"}處於擁擠區，${crowdedLong ? "留意獲利了結與軋平" : "空頭回補可能推升"}`,
+        direction: extremeDirection,
         weight: 1,
-        evidence: `net=${latest.netNonCommercial.toLocaleString()}, ${window.length}週區間 [${minNet.toLocaleString()}, ${maxNet.toLocaleString()}]`,
+        evidence: `net=${latest.netNonCommercial.toLocaleString()}，${window.length} 週區間 [${Math.min(...window.map((r) => r.netNonCommercial)).toLocaleString()}, ${Math.max(...window.map((r) => r.netNonCommercial)).toLocaleString()}]，門檻 ≥${COT_INDEX_HIGH} / ≤${COT_INDEX_LOW}`,
         source: `CFTC Socrata 6dca-aqww, ${latest.reportDate}`,
       });
-    } else if (latest.netNonCommercial === minNet) {
-      extremeDirection = invert > 0 ? "long" : "short";
+    } else if (index !== null) {
       items.push({
         dimension: "籌碼面",
-        factor: `非商業淨部位處於近 ${window.length} 週最低，籌碼過度偏空可能出現反彈`,
-        direction: invert > 0 ? "long" : "short",
-        weight: 1,
-        evidence: `net=${latest.netNonCommercial.toLocaleString()}, ${window.length}週區間 [${minNet.toLocaleString()}, ${maxNet.toLocaleString()}]`,
+        key: "cot-index",
+        factor: `COT 指數 ${index}（近 ${window.length} 週，中段）`,
+        direction: "neutral",
+        weight: 0,
+        evidence: `net=${latest.netNonCommercial.toLocaleString()}；指數 = (本週 − 區間低) ÷ (區間高 − 區間低)`,
         source: `CFTC Socrata 6dca-aqww, ${latest.reportDate}`,
       });
     }
