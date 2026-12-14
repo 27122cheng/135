@@ -65,6 +65,16 @@ export const SOURCE_FAMILIES: SourceFamily[] = [
     ],
   },
   {
+    id: "intraday",
+    label: "日內 K 棒（加密貨幣 M15／H1）",
+    answers: "日內模式：H1 背景、M15 回踩、紙上帳本結算",
+    ladder: [
+      { id: "binance-intraday", label: "Binance 主站", free: true, keyName: null, quotaSource: "crypto-intraday", probe: "https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=15m&limit=1", note: "美國 IP 會被拒（HTTP 451）" },
+      { id: "binance-data", label: "Binance 資料鏡像 data-api.binance.vision", free: true, keyName: null, quotaSource: "crypto-intraday", probe: "https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval=15m&limit=1", note: "只提供行情，不擋地區" },
+      { id: "kraken-intraday", label: "Kraken OHLC", free: true, keyName: null, quotaSource: "crypto-intraday", probe: "https://api.kraken.com/0/public/OHLC?pair=XBTUSD&interval=15", note: "最多 720 根" },
+    ],
+  },
+  {
     id: "quote",
     label: "即時報價與對照證人",
     answers: "目前價格、休市判定、報價凍結偵測",

@@ -82,6 +82,11 @@ export function levelEvidence(signal: TradeSignal): LevelEvidence | null {
   if (q) target.push(`量化：目標 = ${q.targetMoves} 個預期波動${q.baseRate !== null ? `，不挑時機基準率 ${Math.round(q.baseRate * 100)}%` : ""}`);
   if (bt && bt.resolved > 0)
     target.push(`回測：${bt.resolved} 筆，勝率 ${bt.hitRate === null ? "—" : Math.round(bt.hitRate * 100) + "%"}，期望值 ${bt.expectancyR ?? "—"}R${bt.costPct ? `（已扣成本 ${bt.costPct}%）` : ""}`);
+  const base = bt?.baseline ?? null;
+  if (bt && bt.conditioned && base && base.expectancyR !== null && bt.expectancyR !== null) {
+    const edge = Math.round((bt.expectancyR - base.expectancyR) * 100) / 100;
+    target.push(`條件優勢：${edge > 0 ? "+" : ""}${edge}R（本條件 ${bt.expectancyR}R vs 全部 K 棒 ${base.expectancyR}R）`);
+  }
   if (dist > 0 && tDist / dist >= 2) target.push("之後：觸及先平一半，剩餘半倉追蹤停損");
 
   return { entry, stop, target };

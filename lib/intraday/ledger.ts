@@ -71,20 +71,21 @@ export interface IntradayStats {
   note: string;
 }
 
+/** Net R of one resolved intraday row, charged the crypto cost the resolver used. */
+export function intradayRowR(t: LabTradeRow): number | null {
+  if (t.exitPrice === null) return null;
+  const risk = Math.abs(t.entry - t.stop);
+  if (!(risk > 0)) return null;
+  const costFraction = totalCostFraction(tradingCostFor("crypto"), INTRADAY_HORIZON / 2);
+  const gross = t.direction === "long" ? t.exitPrice - t.entry : t.entry - t.exitPrice;
+  return Math.round(((gross - t.entry * costFraction) / risk) * 100) / 100;
+}
+
 export function intradayStats(rows: LabTradeRow[]): IntradayStats {
   const mine = rows.filter(isIntradayRow);
   const open = mine.filter((t) => t.status === "open").length;
   const done = mine.filter((t) => t.status === "win" || t.status === "loss");
-  const costFraction = totalCostFraction(tradingCostFor("crypto"), INTRADAY_HORIZON / 2);
-  const rs = done
-    .map((t) => {
-      if (t.exitPrice === null) return null;
-      const risk = Math.abs(t.entry - t.stop);
-      if (!(risk > 0)) return null;
-      const gross = t.direction === "long" ? t.exitPrice - t.entry : t.entry - t.exitPrice;
-      return (gross - t.entry * costFraction) / risk;
-    })
-    .filter((x): x is number => x !== null);
+  const rs = done.map(intradayRowR).filter((x): x is number => x !== null);
   const wins = rs.filter((x) => x > 0.1).length;
   const losses = rs.filter((x) => x < -0.1).length;
   const wr = wilson(wins, losses);

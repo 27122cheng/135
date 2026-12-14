@@ -26,7 +26,7 @@ import { analyzePositioning } from "./analysis/positioning";
 import { analyzeNews } from "./analysis/news";
 import { analyzeFundFlow } from "./analysis/fundflow";
 import { analyzeOpenInterest } from "./analysis/open-interest";
-import { backtestPlanGeometry } from "./analysis/backtest";
+import { backtestPlanGeometry, withBaseline } from "./analysis/backtest";
 import { generateNarrative, ruleNarrative } from "./analysis/ai-narrative";
 import {
   buildTradePlan,
@@ -888,7 +888,17 @@ async function buildSignalForSymbol(
     tradePlan.take_profit !== null &&
     tradePlan.risk_reward !== null &&
     d1
-      ? backtestPlanGeometry(
+      ? withBaseline(
+          backtestPlanGeometry(
+            direction,
+            tradePlan.entry,
+            tradePlan.stop_loss,
+            tradePlan.take_profit,
+            d1.candles,
+            undefined,
+            meta.symbol,
+            tradePlan.entry_style ?? "limit",
+          ),
           direction,
           tradePlan.entry,
           tradePlan.stop_loss,

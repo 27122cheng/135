@@ -99,6 +99,11 @@ async function fetchOhlcRows(pair: string, interval: number): Promise<Candle[] |
   return candles.length > 0 ? candles : null;
 }
 
+/** Kraken OHLC for an arbitrary interval in minutes (15, 60 …) — the intraday ladder's last rung. */
+export async function fetchKrakenOhlc(pair: string, intervalMinutes: number): Promise<Candle[] | null> {
+  return fetchOhlcRows(pair, intervalMinutes);
+}
+
 /** OHLCV from Kraken — the crypto chain's second venue leg. */
 export async function fetchKrakenOHLCV(
   meta: Pick<CommodityMeta, "symbol" | "yfinanceSymbol">,

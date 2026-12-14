@@ -114,6 +114,14 @@ export interface PlanBacktest {
    * belongs to a strategy nobody can trade.
    */
   costPct?: number;
+  /**
+   * 條件優勢的對照組 — the same geometry, entry style and management walked
+   * over every bar with no regime filter. A conditioned result that cannot
+   * beat this has measured the market, not the condition. Attached by
+   * {@link withBaseline}; absent on unconditioned results (they are the
+   * baseline) and on rows written before it existed.
+   */
+  baseline?: { resolved: number; hitRate: number | null; expectancyR: number | null } | null;
 }
 
 /**
@@ -300,6 +308,33 @@ export function backtestPlanGeometry(
     skipped.push(`「${tier.label}」僅 ${result.resolved} 筆`);
   }
   return last;
+}
+
+/**
+ * Attaches the unconditioned baseline to a conditioned result — one extra
+ * walk, run once per signal on the final plan only (not inside the geometry
+ * search, which calls backtestPlanGeometry many times).
+ */
+export function withBaseline(
+  result: PlanBacktest | null,
+  direction: "long" | "short",
+  entry: number,
+  stopLoss: number,
+  takeProfit: number,
+  candles: Candle[],
+  horizonBars = 20,
+  symbol?: string,
+  entryStyle: EntryStyle = "limit",
+): PlanBacktest | null {
+  if (!result || result.conditioned !== true) return result;
+  const cost = tradingCostFor(categoryOf(symbol));
+  const costFraction = totalCostFraction(cost, horizonBars / 2);
+  const all: Tier = { label: "全部 K 棒，不分格局", conditioned: false, accept: null };
+  const base = walk(direction, entry, stopLoss, takeProfit, candles, horizonBars, all, costFraction, entryStyle);
+  return {
+    ...result,
+    baseline: base ? { resolved: base.resolved, hitRate: base.hitRate, expectancyR: base.expectancyR } : null,
+  };
 }
 
 function walk(

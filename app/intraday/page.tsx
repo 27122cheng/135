@@ -49,7 +49,8 @@ export default function IntradayPage() {
             : `紙上追蹤中（滿 ${PROVE_MIN} 筆且期望值 > 0 才會開啟通知）`}
         <span className="mt-1 block text-[11px] font-normal text-neutral-400">
           H1 看背景（EMA20 &gt; EMA50 且低點抬升）→ M15 找回踩區（前低或 EMA20）→ 觸及並收回才進 → 停損貼結構外 0.5 ATR → 目標取前方結構（≥1.5R）→ 同一套移停與結構翻轉出場。
-          Binance 即時、免金鑰、有成交量；外匯與黃金沒有免費即時資料，所以不做。
+          資料依序取 Binance → Binance 資料鏡像（美國機房不被擋）→ Kraken，皆即時、免金鑰、有成交量；外匯與黃金沒有免費即時資料，所以不做。
+          驗證通過後，進場與出場會推到 Telegram（環境變數 INTRADAY_NOTIFY=off 可關閉）。
         </span>
       </div>
 
@@ -78,6 +79,7 @@ export default function IntradayPage() {
                 <span className="text-[11px] text-neutral-500">
                   {s.lastClose !== null ? `最新 ${fmt(s.lastClose)}` : ""}
                   {s.barTime ? `・M15 ${s.barTime.slice(5, 16).replace("T", " ")} UTC` : ""}
+                  {s.source ? `・${s.source === "binance" ? "Binance" : s.source === "binance-data" ? "Binance 資料鏡像" : "Kraken"}` : ""}
                 </span>
               </div>
               <p className={`mt-1 text-sm ${s.stance === "enter" ? "text-emerald-300" : s.stance === "wait" ? "text-amber-300" : "text-neutral-400"}`}>

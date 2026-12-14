@@ -333,6 +333,8 @@ export interface PlanBacktest {
    * assumption can be argued with rather than believed.
    */
   costPct?: number;
+  /** Unconditioned walk of the same geometry — see lib/analysis/backtest.ts withBaseline. */
+  baseline?: { resolved: number; hitRate: number | null; expectancyR: number | null } | null;
 }
 
 export interface TradeSignal {
