@@ -120,6 +120,13 @@ export async function POST(request: Request) {
       next = upsertAdoption(list, adoption);
     } else if (decision.action === "remove" && sameTf) {
       next = removeAdoption(list, symbol, direction);
+    } else if (sameTf) {
+      // 依行情分類 — a kept adoption (manual ones included) gets this run's
+      // per-regime record when the same combination still verifies. Data,
+      // not a decision: the choice of combination is untouched.
+      const key = [...sameTf.ids].sort().join("+");
+      const same = report.verified.find((f) => [...f.ids].sort().join("+") === key);
+      if (same?.regimes) next = upsertAdoption(list, { ...sameTf, regimes: same.regimes });
     }
     if (next !== list) await persist(store, next);
     await store.saveSetting(LAST_RUN_KEY, new Date().toISOString()).catch(() => undefined);

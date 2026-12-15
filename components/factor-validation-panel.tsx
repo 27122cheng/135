@@ -15,6 +15,8 @@ const RULE_LABEL: Record<string, string> = {
   "cot-fast-crowding": "快錢擁擠（反向）",
   "cot-commercial-crowding": "避險者極端",
   "cot-noncomm-crowding": "非商業擁擠（反向）",
+  "cot-fast-crowding-trend": "快錢擁擠（順勢，候選）",
+  "cot-noncomm-crowding-trend": "非商業擁擠（順勢，候選）",
   breadth: "市場廣度",
   "vix-term": "VIX 倒掛",
   "credit-hy": "高收益債利差",
@@ -23,7 +25,7 @@ const RULE_LABEL: Record<string, string> = {
 const VERDICT: Record<Verdict, { text: string; tone: string }> = {
   valid: { text: "有效", tone: "text-emerald-300" },
   weak: { text: "偏弱", tone: "text-neutral-300" },
-  invalid: { text: "無效・靜音", tone: "text-red-300" },
+  invalid: { text: "無效", tone: "text-red-300" },
   insufficient: { text: "樣本不足", tone: "text-neutral-500" },
 };
 

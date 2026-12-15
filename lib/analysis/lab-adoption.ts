@@ -2,7 +2,7 @@ import type { Candle } from "../data-sources/ohlcv";
 import { summariseForward } from "./lab-forward";
 import type { LabTradeRow } from "../db";
 import type { BiasItem, LabGate } from "@/types/signal";
-import { CONDITIONS, WARMUP, buildContext, type LabFinding, type LabTimeframe } from "./lab";
+import { CONDITIONS, WARMUP, buildContext, type LabFinding, type LabTimeframe, LAB_REGIMES, REGIME_LABEL, regimeOfEr, type RegimeBreakdown } from "./lab";
 import { readInternalSetting } from "../settings";
 
 /**
@@ -74,6 +74,25 @@ export interface LabAdoption {
   adoptedAt: string;
   /** Who adopted it: a person on /lab, or the weekly auto-adoption. Absent = manual. */
   adoptedBy?: "manual" | "auto";
+  /** 依行情分類的實績 — see LabFinding.regimes. Refreshed by the weekly run. */
+  regimes?: RegimeBreakdown;
+}
+
+/** Trades in the current market type before its record may switch the gate off. */
+export const REGIME_MIN_TRADES = 15;
+
+function parseRegimes(v: unknown): RegimeBreakdown | undefined {
+  if (!v || typeof v !== "object") return undefined;
+  const out: RegimeBreakdown = {};
+  for (const reg of LAB_REGIMES) {
+    const r = (v as Record<string, unknown>)[reg];
+    if (!r || typeof r !== "object") continue;
+    const o = r as Record<string, unknown>;
+    if (typeof o.trades !== "number" || !Number.isFinite(o.trades)) continue;
+    const num = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? x : null);
+    out[reg] = { trades: o.trades, hitRate: num(o.hitRate), expectancyR: num(o.expectancyR) };
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
 }
 
 function isDirection(v: unknown): v is "long" | "short" {
@@ -136,6 +155,7 @@ export function parseAdoptions(raw: string | null): LabAdoption[] {
       bars: typeof o.bars === "number" && Number.isFinite(o.bars) ? o.bars : 0,
       adoptedAt: typeof o.adoptedAt === "string" ? o.adoptedAt : new Date(0).toISOString(),
       adoptedBy: o.adoptedBy === "auto" ? "auto" : "manual",
+      ...(parseRegimes(o.regimes) ? { regimes: parseRegimes(o.regimes) } : {}),
     });
   }
   return out;
@@ -256,6 +276,7 @@ export function adoptionFromFinding(
     floor,
     bars,
     adoptedAt: now.toISOString(),
+    ...(finding.regimes ? { regimes: finding.regimes } : {}),
   };
 }
 
@@ -354,7 +375,36 @@ export function evaluateAdoption(
     return { id, label: condition.label, met };
   });
 
-  return { ...base, checks, met: checks.every((c) => c.met) };
+  // 依行情分類 — the market type on this bar, and the combination's record
+  // in it. Flat or negative over enough trades: the measured edge does not
+  // exist here, so the gate reads as unmet (the plan stands aside and the
+  // combination does not vote). Thin samples change nothing.
+  const reg = regimeOfEr(ctx.er[i]);
+  const stat = reg ? adoption.regimes?.[reg] ?? null : null;
+  const regime: LabGate["regime"] =
+    reg && adoption.regimes
+      ? {
+          current: reg,
+          label: REGIME_LABEL[reg],
+          trades: stat?.trades ?? 0,
+          hitRate: stat?.hitRate ?? null,
+          expectancyR: stat?.expectancyR ?? null,
+          verdict:
+            !stat || stat.trades < REGIME_MIN_TRADES || stat.expectancyR === null
+              ? "thin"
+              : stat.expectancyR > 0
+                ? "edge"
+                : "no-edge",
+        }
+      : null;
+  if (regime?.verdict === "no-edge") {
+    checks.push({
+      id: "regime",
+      label: `${regime.label}行情實測無優勢（${regime.trades} 筆，期望值 ${regime.expectancyR}R）`,
+      met: false,
+    });
+  }
+  return { ...base, checks, met: checks.every((c) => c.met), regime };
 }
 
 /**
@@ -437,7 +487,14 @@ export function describeGate(gate: LabGate): string {
   }
   const unmet = gate.checks.filter((c) => !c.met).map((c) => c.label);
   if (unmet.length === 0) {
-    return `已採用條件全數符合（${gate.labels.join(" ＋ ")}）`;
+    const r = gate.regime;
+    const regimeNote =
+      r && r.verdict === "edge"
+        ? `；目前${r.label}行情實測 ${r.trades} 筆、期望值 ${r.expectancyR}R`
+        : r && r.verdict === "thin"
+          ? `；目前${r.label}行情樣本僅 ${r.trades} 筆，暫不分行情判斷`
+          : "";
+    return `已採用條件全數符合（${gate.labels.join(" ＋ ")}）${regimeNote}`;
   }
   return `尚未符合：${unmet.join("、")}`;
 }

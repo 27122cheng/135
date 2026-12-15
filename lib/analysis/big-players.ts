@@ -118,6 +118,23 @@ export function analyzeBigPlayers(
           evidence: `淨部位 ${fmtN(latest.fast.net)} 口，近 ${Math.min(detail.length, INDEX_WEEKS)} 週`,
           source: `CFTC ${spec.dataset} ${latest.reportDate}`,
         });
+        // 順勢讀法 — the same crowding read the other way: crowded long means
+        // the trend has fuel. A candidate only; it votes on an instrument
+        // once its own ten-year record there is valid (gold's is).
+        const trendDir = signed(crowdedLong ? 1 : -1);
+        if (!old && trendDir !== "neutral") {
+          items.push({
+            dimension: "籌碼面",
+            key: "cot-extreme",
+            rule: "cot-fast-crowding-trend",
+            factor: `${spec.fastLabel} 擁擠順勢讀法：COT 指數 ${fastIdx}，擁擠方向延續（候選規則，歷史驗證有效前不投票）${invNote}`,
+            direction: "neutral",
+            weight: 0,
+            candidateDirection: trendDir,
+            evidence: `淨部位 ${fmtN(latest.fast.net)} 口`,
+            source: `CFTC ${spec.dataset} ${latest.reportDate}`,
+          });
+        }
       }
       lines.push(`${spec.fastLabel} 淨 ${fmtN(latest.fast.net)}，COT 指數 ${fastIdx}`);
     }

@@ -108,6 +108,37 @@ export const WARMUP = 60;
 /** The share of history the search is allowed to see. */
 const IN_SAMPLE_SHARE = 0.7;
 
+/**
+ * 行情分類 — the same efficiency-ratio cuts the thesis uses (ER < 0.18
+ * 盤整, ≥ 0.35 趨勢, between 過渡), read from the lab context's own ER series
+ * so the lab and the live gate classify a bar identically.
+ */
+export type LabRegime = "trending" | "transitional" | "ranging";
+export const REGIME_ER_RANGING = 0.18;
+export const REGIME_ER_TRENDING = 0.35;
+export const LAB_REGIMES: LabRegime[] = ["trending", "transitional", "ranging"];
+export const REGIME_LABEL: Record<LabRegime, string> = { trending: "趨勢", transitional: "過渡", ranging: "盤整" };
+
+export function regimeOfEr(er: number | null | undefined): LabRegime | null {
+  if (er === null || er === undefined || !Number.isFinite(er)) return null;
+  return er < REGIME_ER_RANGING ? "ranging" : er >= REGIME_ER_TRENDING ? "trending" : "transitional";
+}
+
+export interface RegimeStat {
+  trades: number;
+  hitRate: number | null;
+  expectancyR: number | null;
+}
+
+export type RegimeBreakdown = Partial<Record<LabRegime, RegimeStat>>;
+
+interface RegimeTally {
+  trades: number;
+  wins: number;
+  scratches: number;
+  sumR: number;
+}
+
 export interface ConditionResult {
   /** Resolved trades — the denominator of `expectancyR`. */
   trades: number;
@@ -148,6 +179,8 @@ function run(
   from: number,
   to: number,
   costFraction: number,
+  /** When given, each trade is also tallied under the regime at its entry bar. */
+  byRegime?: Partial<Record<LabRegime, RegimeTally>>,
 ): ConditionResult {
   let wins = 0;
   let scratches = 0;
@@ -185,6 +218,16 @@ function run(
     const kind = classifyR(exit.r);
     if (kind === "win") wins++;
     else if (kind === "scratch") scratches++;
+    if (byRegime) {
+      const reg = regimeOfEr(ctx.er[i]);
+      if (reg) {
+        const t = (byRegime[reg] ??= { trades: 0, wins: 0, scratches: 0, sumR: 0 });
+        t.trades++;
+        t.sumR += exit.r;
+        if (kind === "win") t.wins++;
+        else if (kind === "scratch") t.scratches++;
+      }
+    }
   }
 
   // Scratch-aware, like every counter in this system: breakeven washes the
@@ -213,6 +256,11 @@ export interface LabFinding {
   verified: boolean;
   /** Percentage points of hit rate over the unconditional baseline, in-sample. */
   lift: number | null;
+  /**
+   * 依行情分類的實績 — the same trades over the whole history, split by the
+   * regime at entry. Attached to verified findings only (one extra walk each).
+   */
+  regimes?: RegimeBreakdown;
 }
 
 /**
@@ -402,6 +450,25 @@ export function runLab(
     return { ids, labels: ids.map(label), inSample, outOfSample, verified, lift };
   };
 
+  /** The combination's trades over the whole history, tallied by the regime at entry. */
+  const regimeBreakdown = (ids: string[]): RegimeBreakdown => {
+    const bits = ids.map((id) => mask.get(id)!);
+    const tally: Partial<Record<LabRegime, RegimeTally>> = {};
+    run(ctx, direction, (i) => bits.every((b) => b[i] === 1), 0, candles.length, costFraction, tally);
+    const out: RegimeBreakdown = {};
+    for (const reg of LAB_REGIMES) {
+      const t = tally[reg];
+      if (!t) continue;
+      const decisive = t.trades - t.scratches;
+      out[reg] = {
+        trades: t.trades,
+        hitRate: decisive > 0 ? Math.round((t.wins / decisive) * 1000) / 1000 : null,
+        expectancyR: t.trades > 0 ? Math.round((t.sumR / t.trades) * 100) / 100 : null,
+      };
+    }
+    return out;
+  };
+
   // Ranked on expectancy — under managed exits that is the number that
   // decides, with the hit rate shown beside it rather than doing the sorting.
   const byExpectancy = (r: ConditionResult) => r.expectancyR ?? -999;
@@ -481,7 +548,8 @@ export function runLab(
   const tested = solo.length + pairs.length;
   const verified = [...solo, ...pairs]
     .filter((f) => f.verified)
-    .sort((a, b) => byExpectancy(b.outOfSample) - byExpectancy(a.outOfSample));
+    .sort((a, b) => byExpectancy(b.outOfSample) - byExpectancy(a.outOfSample))
+    .map((f) => ({ ...f, regimes: regimeBreakdown(f.ids) }));
 
   // 接近通過 — capped, because with ~2,000 hypotheses the band just under the
   // floor is exactly where the luckiest non-discoveries pile up, and a long

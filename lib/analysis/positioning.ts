@@ -90,6 +90,17 @@ export async function analyzePositioning(
         evidence: `net=${latest.netNonCommercial.toLocaleString()}，${window.length} 週區間 [${Math.min(...window.map((r) => r.netNonCommercial)).toLocaleString()}, ${Math.max(...window.map((r) => r.netNonCommercial)).toLocaleString()}]，門檻 ≥${COT_INDEX_HIGH} / ≤${COT_INDEX_LOW}`,
         source: `CFTC Socrata 6dca-aqww, ${latest.reportDate}`,
       });
+      if (!stale) items.push({
+        dimension: "籌碼面",
+        key: "cot-extreme",
+        rule: "cot-noncomm-crowding-trend",
+        factor: `COT 指數 ${index}：非商業${crowdedLong ? "淨多" : "淨空"}擁擠的順勢讀法，擁擠方向延續（候選規則，歷史驗證有效前不投票）`,
+        direction: "neutral",
+        weight: 0,
+        candidateDirection: extremeDirection === "long" ? "short" : "long",
+        evidence: `net=${latest.netNonCommercial.toLocaleString()}`,
+        source: `CFTC Socrata 6dca-aqww, ${latest.reportDate}`,
+      });
     } else if (index !== null) {
       items.push({
         dimension: "籌碼面",

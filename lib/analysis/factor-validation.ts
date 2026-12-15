@@ -31,6 +31,12 @@ import { BREADTH_PCT, HY_TIGHTEN, HY_WIDEN, VIX_INVERTED } from "./internals";
  * it is not promoted.
  */
 
+/**
+ * Rules that add a vote rather than qualify one: they ship at weight 0 and
+ * vote only where their own record is valid. Everything else only subtracts.
+ */
+export const PROOF_GATED_RULES = new Set(["cot-fast-crowding-trend", "cot-noncomm-crowding-trend"]);
+
 export const MIN_N = 20;
 export const VALID_EDGE = 0.05;
 export const COT_HORIZON = 20;
@@ -186,6 +192,10 @@ export function cotRuleEvents(
       if (dir) out["cot-noncomm-crowding"].push({ time: releaseTime(now.reportDate), direction: dir });
     }
   }
+  // 順勢讀法 — the same firings, read the other way.
+  const flip = (e: RuleEvent): RuleEvent => ({ time: e.time, direction: e.direction === "long" ? "short" : "long" });
+  out["cot-fast-crowding-trend"] = out["cot-fast-crowding"].map(flip);
+  out["cot-noncomm-crowding-trend"] = out["cot-noncomm-crowding"].map(flip);
   return out;
 }
 
@@ -266,6 +276,19 @@ export function applyFactorValidation(items: BiasItem[], record: SymbolValidatio
     if (!item.rule) continue;
     const stat = record.rules[item.rule];
     if (!stat) continue;
+    if (PROOF_GATED_RULES.has(item.rule)) {
+      // A candidate earns its vote here or not at all.
+      if (stat.verdict === "valid" && item.candidateDirection) {
+        item.weight = 1;
+        item.direction = item.candidateDirection;
+        item.factor = item.factor.replace("（候選規則，歷史驗證有效前不投票）", "");
+        item.evidence = `${item.evidence}；歷史驗證有效，順勢投票：${describeStat(stat)}`;
+        confirmed.push(item.rule);
+      } else {
+        item.evidence = `${item.evidence}；歷史紀錄：${describeStat(stat)}（${stat.verdict === "insufficient" ? "樣本不足" : "未達有效"}）`;
+      }
+      continue;
+    }
     if (stat.verdict === "invalid" && item.weight > 0) {
       item.weight = 0;
       item.direction = "neutral";

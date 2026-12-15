@@ -548,7 +548,8 @@ async function buildSignalForSymbol(
   // Before the dedupe, so a muted rule cannot carry a shared key's vote.
   // Not a data gap: the muted item's own text says why, and the confidence
   // score bills every gap line as missing evidence.
-  applyFactorValidation(rawBiasItems, await validationPromise);
+  const validationRecord = await validationPromise;
+  applyFactorValidation(rawBiasItems, validationRecord);
   const deduped = dedupeBiasItems(rawBiasItems);
   // 面向學習 — a dimension with no predictive value on the book's own real
   // trades votes at half weight. Learned from the journal, subtract-only,
@@ -693,8 +694,12 @@ async function buildSignalForSymbol(
       return net !== null && net !== direction;
     })(),
     // S8: COT at a 52-week extreme whose mean-reversion side opposes the signal.
+    // Not where the contrarian reading of the extreme failed its own
+    // ten-year backtest on this instrument (gold: crowding kept trending).
     positioningExtremeOpposesSignal:
-      positioning.extremeDirection !== null && positioning.extremeDirection !== direction,
+      positioning.extremeDirection !== null &&
+      positioning.extremeDirection !== direction &&
+      validationRecord?.rules["cot-noncomm-crowding"]?.verdict !== "invalid",
   });
   grade = penalties.grade;
   gaps.push(...penalties.notes);

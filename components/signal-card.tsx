@@ -1301,6 +1301,14 @@ function LearningStrip({ signal }: { signal: TradeSignal }) {
             ? `已採用條件未成立（${gate.checks.filter((c) => !c.met).map((c) => c.label).join("、")}）→ 擋下進場`
             : `已採用條件未成立（${gate.checks.filter((c) => !c.met).map((c) => c.label).join("、")}）`
     : "尚未採用任何條件 → 到實驗室驗證並採用，成立時投票、不成立時擋單";
+  // 依行情分類 — the adopted combination's record in today's market type.
+  const regimeLine = gate?.regime
+    ? gate.regime.verdict === "no-edge"
+      ? `｜${gate.regime.label}行情實測無優勢（${gate.regime.trades} 筆，${gate.regime.expectancyR}R），本行情不採用`
+      : gate.regime.verdict === "edge"
+        ? `｜${gate.regime.label}行情實測 ${gate.regime.trades} 筆 ${gate.regime.expectancyR}R`
+        : `｜${gate.regime.label}行情樣本 ${gate.regime.trades} 筆，不足以分行情判斷`
+    : "";
   const feLine = fe
     ? `前進證據：${fe.supporting.length} 條支持、${fe.opposing.length} 條反對（${fe.verifiedCount} 條已驗證）→ 計入信心度`
     : "前進證據：帳本累積中（每個條件各自紙上下單，滿 20 筆結算後生效）";
@@ -1329,7 +1337,7 @@ function LearningStrip({ signal }: { signal: TradeSignal }) {
     <div className="rounded-xl border border-neutral-800 bg-neutral-900/40 p-3">
       <p className="mb-1.5 text-xs font-medium text-neutral-200">學習狀態 — 這筆訊號被什麼修正過</p>
       <ul className="flex flex-col gap-1">
-        <Row label="實驗室" href="/lab" text={labLine} tone={gate?.blocked ? "warn" : gate?.met ? "good" : undefined} />
+        <Row label="實驗室" href="/lab" text={labLine + regimeLine} tone={gate?.blocked ? "warn" : gate?.met ? "good" : undefined} />
         <Row label="前進證據" href="/lab" text={feLine} />
         <Row label="止損學習" href="/review" text={ivLine} tone={interventions.length > 0 ? "warn" : undefined} />
         <Row label="情境實績" href="/review" text={ctx?.veto ? `否決：${ctx.reason}` : ctxLine} tone={ctx?.veto ? "bad" : undefined} />

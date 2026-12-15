@@ -57,6 +57,12 @@ export interface BiasItem {
    * vote) and still each need their own track record.
    */
   rule?: string;
+  /**
+   * 候選方向 — for a rule that must prove itself before it votes (see
+   * PROOF_GATED_RULES): the direction it would vote. The item ships at
+   * weight 0 / neutral and only takes this direction once its record is valid.
+   */
+  candidateDirection?: "long" | "short";
 }
 
 export type EntryStructureType =
@@ -580,6 +586,20 @@ export interface LabGate {
    * re-verified. Absent when the ledger holds nothing since adoption.
    */
   health?: { resolved: number; hitRate: number | null; expectancyR: number | null; probation: boolean } | null;
+  /**
+   * 依行情分類 — the market type on the gate's newest bar and the adopted
+   * combination's record in it. `no-edge` means the record there is flat or
+   * negative over enough trades, and the gate reads as unmet. Absent on
+   * adoptions made before the breakdown existed.
+   */
+  regime?: {
+    current: "trending" | "transitional" | "ranging";
+    label: string;
+    trades: number;
+    hitRate: number | null;
+    expectancyR: number | null;
+    verdict: "edge" | "no-edge" | "thin";
+  } | null;
 }
 
 /** Shape of a row in the Supabase `signals` table (see supabase/schema.sql). */
