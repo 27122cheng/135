@@ -23,6 +23,8 @@ import { recordResolvedPlan } from "@/lib/journal/auto-log";
 import { maybeSendWeeklyDigest } from "@/lib/notify/weekly-digest";
 import { maybeSendDailyReport } from "@/lib/notify/daily-report-push";
 import { runIntradaySweepCapped } from "@/lib/intraday/sweep";
+import { fetchEarningsRange, type EarningsRow } from "@/lib/data-sources/earnings-calendar";
+import { upcomingConstituentReports } from "@/lib/analysis/earnings";
 import { fetchOHLCV } from "@/lib/data-sources/ohlcv";
 import { WARMUP, buildContext } from "@/lib/analysis/lab";
 import { STOP_BUFFER_ATR } from "@/lib/analysis/lab-manage";
@@ -239,6 +241,21 @@ export async function GET(request: Request) {
   // 數據前 — computed once for the sweep; every held position reads it (stop
   // to entry at ≥1R, no add-ons) and the book-wide warning below reuses it.
   const eventAhead = upcomingHighImpactEvent(new Date(), EVENT_BLACKOUT_MS);
+  // 權值股財報 — for index positions the same pre-event protection applies
+  // in the two hours before a heavyweight reports. Today and tomorrow only,
+  // cached 12 h, and capped at 5 s so a slow calendar never stalls the sweep.
+  const sweepNow = new Date();
+  const earningsRows: EarningsRow[] = await Promise.race([
+    fetchEarningsRange(sweepNow.toISOString().slice(0, 10), new Date(sweepNow.getTime() + 86_400_000).toISOString().slice(0, 10), []).catch(() => [] as EarningsRow[]),
+    new Promise<EarningsRow[]>((resolve) => setTimeout(() => resolve([]), 5_000)),
+  ]);
+  const eventFor = (symbol: string): { label: string; minutesAway: number } | null => {
+    const macro = eventAhead ? { label: eventAhead.label, minutesAway: eventAhead.minutesAway } : null;
+    const report = upcomingConstituentReports(symbol, earningsRows, new Date(), EVENT_BLACKOUT_MS)[0];
+    if (!report) return macro;
+    const mine = { label: report.label, minutesAway: Math.max(0, Math.round((report.at.getTime() - Date.now()) / 60_000)) };
+    return !macro || mine.minutesAway < macro.minutesAway ? mine : macro;
+  };
 
   // One read for all nine, not one per symbol: this is the same query the board
   // makes, and it answers for every instrument at once.
@@ -455,7 +472,7 @@ export async function GET(request: Request) {
           plan.entry_style === "confirm" && (memory.state === "waiting" || memory.state === "touched")
             ? await lastClosedH4(meta, gaps)
             : null,
-        eventAhead: eventAhead ? { label: eventAhead.label, minutesAway: eventAhead.minutesAway } : null,
+        eventAhead: eventFor(meta.symbol),
       });
 
       // 成交時間 — stamped once, on the sweep that saw the fill; the horizon

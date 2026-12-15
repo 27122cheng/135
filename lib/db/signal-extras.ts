@@ -51,6 +51,7 @@ export function signalExtras(signal: TradeSignal): Record<string, unknown> {
     market_closed_reason: signal.market_closed_reason ?? null,
     order_flow: signal.order_flow ?? null,
     quant: signal.quant ?? null,
+    market_depth: signal.market_depth ?? null,
   };
 }
 

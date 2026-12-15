@@ -731,8 +731,10 @@ function step(price: number, memory: MonitorMemory, p = plan()) {
       memory: { state: "entered", addOnsFilled: 0, activeStop: 2000 }, eventAhead: nfp })
       .events.some((e) => e.kind === "stop_moved"));
   const route = readFileSync(join(__dirname, "..", "app", "api", "monitor", "route.ts"), "utf8");
-  check("the route computes the event once and hands it to every plan",
-    route.includes("const eventAhead = upcomingHighImpactEvent(") && route.includes("eventAhead: eventAhead ?"));
+  check("the route computes the macro event once and hands each plan the nearer of it and its own earnings",
+    route.includes("const eventAhead = upcomingHighImpactEvent(") &&
+      route.includes("eventAhead: eventFor(meta.symbol)") &&
+      route.includes("upcomingConstituentReports(symbol, earningsRows"));
   check("the warning gives each position its own instruction",
     route.includes("尚未保本 —— 建議減半") && route.includes("停損已在進場價"));
 }

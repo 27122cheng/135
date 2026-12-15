@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { EntryChecklistStrip } from "@/components/entry-checklist";
 import { QuantFlowCard } from "@/components/quant-flow-card";
+import { MarketDepthCard } from "@/components/market-depth-card";
 import { OrderTicket } from "@/components/order-ticket";
 import { levelEvidence } from "@/lib/analysis/level-evidence";
 import { TRADE_MIN_EXPECTANCY_R } from "@/lib/analysis/floors";
@@ -1491,6 +1492,10 @@ export function SignalCard({ signal }: { signal: TradeSignal }) {
       {/* 量化與訂單流 — the instrument in numbers and who was pushing on
           the bars, beside the checklist they feed. */}
       <QuantFlowCard signal={signal} />
+
+      {/* 大戶動向・財報・盤面 — who holds and who is moving, the earnings
+          calendar, and US market internals. */}
+      <MarketDepthCard signal={signal} />
 
       {/* 學習狀態 — one strip: lab, stop-loss learning, context, dimensions.
           Detail for each lives on /lab and /review; the gate's own checklist

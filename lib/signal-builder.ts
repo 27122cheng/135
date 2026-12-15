@@ -6,6 +6,7 @@ import { fetchLatestPrice } from "./data-sources/yfinance";
 import { atr as computeAtr } from "./analysis/indicators";
 import { analyzeTechnical } from "./analysis/technical";
 import { analyzeOrderFlow } from "./analysis/order-flow";
+import { analyzeMarketDepth } from "./analysis/market-depth";
 import { quantItems, quantStats, withPlan } from "./analysis/quant";
 import { EVENT_BLACKOUT_MS, analyzeTiming, upcomingHighImpactEvent } from "./analysis/timing";
 import { circuitBreaker, stopCooldown } from "./journal/risk-guard";
@@ -317,12 +318,14 @@ async function buildSignalForSymbol(
   const nonTechnicalPromise = (async () => {
     // Positioning first — fundFlow reuses its COT reports instead of re-fetching.
     const positioning = await analyzePositioning(meta, config, gaps);
-    const [fundamentalItems, news, fundFlowItems] = await Promise.all([
+    const [fundamentalItems, news, fundFlowItems, marketDepth] = await Promise.all([
       analyzeFundamental(meta, config, gaps),
       analyzeNews(config.gdeltQuery, config.newsKeywords, gaps, meta.symbol),
       analyzeFundFlow(meta, config, positioning.reports, gaps),
+      // 大戶動向・財報・盤面 — never fails the scan; a missing piece is a gap.
+      analyzeMarketDepth(meta, config, positioning.reports, gaps).catch(() => ({ items: [], depth: null, nextEarnings: null })),
     ]);
-    return { positioning, fundamentalItems, news, fundFlowItems };
+    return { positioning, fundamentalItems, news, fundFlowItems, marketDepth };
   })();
 
   const [[d1, h4, w1], nonTechnical, journal, bookRead, adoptions, labTrades, witness] =
@@ -338,7 +341,7 @@ async function buildSignalForSymbol(
     // net of these numbers, and the operator's own figures beat the defaults.
     applyStoredTradingCosts(),
   ]);
-  const { positioning, fundamentalItems, news, fundFlowItems } = nonTechnical;
+  const { positioning, fundamentalItems, news, fundFlowItems, marketDepth } = nonTechnical;
   const { effects, history: symbolJournal } = journal;
   const { calibration, book: bookJournal } = bookRead;
   const interventions: AppliedIntervention[] = [
@@ -520,6 +523,7 @@ async function buildSignalForSymbol(
     ...news.biasItems,
     ...fundFlowItems,
     ...openInterestItems,
+    ...marketDepth.items,
     ...orderFlow.items,
     ...quantItems(quantBase),
     ...timing.items,
@@ -921,7 +925,18 @@ async function buildSignalForSymbol(
   // The 24-hour window the thesis reports on, distinct from the 2-hour hard
   // blackout applied further down: inside a day of a release the news vote is
   // worth more and the invalidation list should name the print.
-  const eventForThesis = upcomingHighImpactEvent(new Date(), 24 * 60 * 60 * 1000);
+  // The nearer of the next macro release and the next heavyweight report:
+  // for an index, NVDA after the close is as much an event as CPI.
+  const macroEvent = upcomingHighImpactEvent(new Date(), 24 * 60 * 60 * 1000);
+  const earningsEvent =
+    marketDepth.nextEarnings && marketDepth.nextEarnings.at.getTime() - Date.now() <= 24 * 60 * 60 * 1000
+      ? {
+          label: marketDepth.nextEarnings.label,
+          minutesAway: Math.max(0, Math.round((marketDepth.nextEarnings.at.getTime() - Date.now()) / 60_000)),
+        }
+      : null;
+  const eventForThesis =
+    earningsEvent && (!macroEvent || earningsEvent.minutesAway < macroEvent.minutesAway) ? earningsEvent : macroEvent;
 
   const signal: TradeSignal = {
     symbol: meta.symbol,
@@ -982,6 +997,7 @@ async function buildSignalForSymbol(
       : null,
     downgrades,
     order_flow: orderFlow.summary,
+    market_depth: marketDepth.depth,
     quant: withPlan(quantBase, d1?.candles, direction, tradePlan),
     data_gaps: dedupedGaps,
   };

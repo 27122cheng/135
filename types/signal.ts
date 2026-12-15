@@ -10,6 +10,7 @@ import type { Thesis } from "@/lib/analysis/thesis";
 import type { ContextRecord } from "@/lib/journal/context-record";
 import type { OrderFlowSummary } from "@/lib/analysis/order-flow";
 import type { QuantStats } from "@/lib/analysis/quant";
+import type { MarketDepth } from "@/lib/analysis/market-depth";
 
 /**
  * H4 / D1 / W1 only. Intraday below 4h is deliberately out of scope: the free
@@ -514,6 +515,11 @@ export interface TradeSignal {
    * move, and the plan's unconditional base rate. See lib/analysis/quant.ts.
    */
   quant?: QuantStats | null;
+  /**
+   * 大戶動向・財報・盤面 — the split CFTC reports, the earnings calendar and
+   * US market internals, in lines. See lib/analysis/market-depth.ts.
+   */
+  market_depth?: MarketDepth | null;
   data_gaps: string[];
 }
 

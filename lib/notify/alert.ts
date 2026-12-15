@@ -491,6 +491,7 @@ export function formatAlert(
     strongPoint ? `📰 ${strongPoint.point}` : null,
     evidence,
     flowParts.length > 0 ? `📶 訂單流：${flowParts.join("｜")}` : null,
+    signal.market_depth?.bigPlayers?.headline ? `🐋 大戶：${signal.market_depth.bigPlayers.headline}` : null,
     signal.context_record && signal.context_record.lines.length > 0
       ? `📈 情境實績：${signal.context_record.lines.slice(0, 2).join("｜")}`
       : null,
