@@ -52,6 +52,7 @@ export function analyzeInternals(
       items.push({
         dimension: "資金流",
         key: "breadth-rsp-spy",
+        rule: "breadth",
         factor: `市場廣度：等權重／市值加權 ${LOOKBACK} 日 ${chg > 0 ? "+" : ""}${chg}%${broad ? "，上漲擴散到多數成分股" : narrow ? "，漲勢集中在少數權值股" : ""}${note}`,
         direction: broad ? "long" : narrow ? "short" : "neutral",
         weight: broad || narrow ? w(1) : 0,
@@ -71,6 +72,7 @@ export function analyzeInternals(
       items.push({
         dimension: "資金流",
         key: "vix-term",
+        rule: "vix-term",
         factor: `VIX 期限結構 ${ratio}（VIX ${r2(v)} ÷ VIX3M ${r2(v3)}）${inverted ? "：倒掛，短期恐慌高於長期" : ratio <= 0.85 ? "：正價差，市場平靜" : ""}${note}`,
         direction: inverted ? "short" : "neutral",
         weight: inverted ? w(1) : 0,
@@ -92,6 +94,7 @@ export function analyzeInternals(
       items.push({
         dimension: "資金流",
         key: "credit-hy",
+        rule: "credit-hy",
         factor: `高收益債利差 ${r2(now.value)}%（${LOOKBACK} 筆 ${d > 0 ? "+" : ""}${d} pt）${widen ? "：信用擴大，風險趨避" : tighten ? "：信用收斂，風險偏好" : ""}${note}`,
         direction: widen ? "short" : tighten ? "long" : "neutral",
         weight: widen || tighten ? w(1) : 0,

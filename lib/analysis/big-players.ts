@@ -83,6 +83,7 @@ export function analyzeBigPlayers(
         // report the hedgers' net is close to the mirror image of the
         // speculators', so the two extremes are one fact and one vote.
         key: "cot-extreme",
+        rule: "cot-commercial-crowding",
         factor: `商業避險者 COT 指數 ${idx}（近 ${Math.min(withComm.length, INDEX_WEEKS)} 週）${extreme ? (idx >= INDEX_HIGH ? "：避險者罕見偏多，投機面已充分反映" : "：避險者罕見偏空，上方賣壓沉重") : "：中段"}${invNote}`,
         direction: extreme && !stale(latest.reportDate) ? dir : "neutral",
         weight: extreme && !stale(latest.reportDate) ? 1 : 0,
@@ -110,6 +111,7 @@ export function analyzeBigPlayers(
         items.push({
           dimension: "籌碼面",
           key: "cot-extreme",
+          rule: "cot-fast-crowding",
           factor: `${spec.fastLabel} 擁擠：COT 指數 ${fastIdx}（${crowdedLong ? "淨多" : "淨空"}處於三年極端，反向風險）${invNote}`,
           direction: old ? "neutral" : signed(crowdedLong ? -1 : 1),
           weight: old ? 0 : 1,
@@ -131,6 +133,7 @@ export function analyzeBigPlayers(
       items.push({
         dimension: "籌碼面",
         key: `cot-${who}-flow`,
+        rule: `cot-${who}-flow`,
         factor: `${label} ${FLOW_WEEKS} 週淨部位 ${fmtN(d)} 口（占未平倉 ${oi ? Math.round(share(d) * 1000) / 10 : "—"}%）${invNote}`,
         direction: votes ? signed(d) : "neutral",
         weight: votes ? 1 : 0,

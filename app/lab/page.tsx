@@ -8,6 +8,7 @@ import type { LabAdoption } from "@/lib/analysis/lab-adoption";
 import type { ForwardStat } from "@/lib/analysis/lab-forward";
 import type { LabTradeRow } from "@/lib/db";
 import { SiteNav } from "@/components/site-nav";
+import { FactorValidationPanel } from "@/components/factor-validation-panel";
 
 /**
  * 實驗室 — the page where entry conditions have to prove themselves.
@@ -496,6 +497,10 @@ export default function LabPage() {
       )}
 
       <AutoAdoptionPanel onChanged={() => void loadAdoptions()} />
+
+      <div className="mt-3">
+        <FactorValidationPanel />
+      </div>
 
       {/* 已採用 — first, because this is the part that touches real trades.
           Everything below it is research; this is what the scanner obeys. */}

@@ -41,3 +41,23 @@ jobs:
               echo "::endgroup::"
             done
           done
+      - name: Validate external factors per symbol
+        env:
+          APP_URL: ${{ secrets.APP_URL || vars.APP_URL || 'https://135-mu.vercel.app' }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          set -uo pipefail
+          symbols="EURUSD USDJPY GBPUSD XAUUSD NAS100 US30 WTI SPX500"
+          for symbol in $symbols; do
+            echo "::group::factors $symbol"
+            status=$(curl --silent --show-error --location \
+              --max-time 90 --retry 1 --retry-delay 15 --retry-all-errors \
+              --request POST \
+              --header "Authorization: Bearer ${CRON_SECRET:-}" \
+              --output "/tmp/factors-$symbol.json" \
+              --write-out "%{http_code}" \
+              "$APP_URL/api/lab/factors?symbol=$symbol&run=1") || status="000"
+            echo "HTTP $status"
+            head -c 600 "/tmp/factors-$symbol.json"; echo
+            echo "::endgroup::"
+          done

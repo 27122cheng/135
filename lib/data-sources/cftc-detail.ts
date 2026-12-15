@@ -86,6 +86,7 @@ export async function fetchCotDetail(
   contractCode: string | string[],
   kind: CotDetailKind,
   gaps: string[],
+  weeks: number = COT_HISTORY_WEEKS,
 ): Promise<CotDetailRow[] | null> {
   const codes = (Array.isArray(contractCode) ? contractCode : [contractCode]).filter(Boolean);
   if (codes.length === 0) return null;
@@ -94,7 +95,7 @@ export async function fetchCotDetail(
   const result = await fetchFree<CotDetailRow[]>({
     source: "cftc",
     label: `CFTC ${kind === "tff" ? "TFF" : "Disaggregated"} (${label})`,
-    key: `cftc-detail:${kind}:${codes.join("|")}`,
+    key: `cftc-detail:${kind}:${weeks}:${codes.join("|")}`,
     ttlMs: 6 * 60 * 60 * 1000,
     limit: { perMinute: 20, perDay: 500 },
     gaps,
@@ -115,7 +116,7 @@ export async function fetchCotDetail(
         `https://publicreporting.cftc.gov/resource/${spec.dataset}.json` +
         `?$where=${encodeURIComponent(`cftc_contract_market_code in (${inList})`)}` +
         `&$select=${encodeURIComponent(select)}` +
-        `&$order=${encodeURIComponent("report_date_as_yyyy_mm_dd DESC")}&$limit=${COT_HISTORY_WEEKS * codes.length}`;
+        `&$order=${encodeURIComponent("report_date_as_yyyy_mm_dd DESC")}&$limit=${weeks * codes.length}`;
       const data = await fetchJson<Array<Record<string, unknown>>>(url, undefined, 20000);
       if (!Array.isArray(data)) return null;
       if (data.length === 0) {

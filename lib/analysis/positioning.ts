@@ -83,6 +83,7 @@ export async function analyzePositioning(
       items.push({
         dimension: "籌碼面",
         key: "cot-extreme",
+        rule: "cot-noncomm-crowding",
         factor: `COT 指數 ${index}（近 ${window.length} 週）：非商業${crowdedLong ? "淨多" : "淨空"}處於擁擠區，${crowdedLong ? "留意獲利了結與軋平" : "空頭回補可能推升"}`,
         direction: extremeDirection,
         weight: 1,

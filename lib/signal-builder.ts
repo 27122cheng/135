@@ -7,6 +7,8 @@ import { atr as computeAtr } from "./analysis/indicators";
 import { analyzeTechnical } from "./analysis/technical";
 import { analyzeOrderFlow } from "./analysis/order-flow";
 import { analyzeMarketDepth } from "./analysis/market-depth";
+import { applyFactorValidation, FACTOR_VALIDATION_KEY, parseValidation } from "./analysis/factor-validation";
+import { readInternalSetting } from "./settings";
 import { quantItems, quantStats, withPlan } from "./analysis/quant";
 import { EVENT_BLACKOUT_MS, analyzeTiming, upcomingHighImpactEvent } from "./analysis/timing";
 import { circuitBreaker, stopCooldown } from "./journal/risk-guard";
@@ -297,6 +299,11 @@ async function buildSignalForSymbol(
   // 實驗室已採用條件 — same story, and the settings cache makes nine symbols
   // in one scan cost one round trip.
   const adoptionsPromise = loadAdoptionsFor(meta.symbol, gaps);
+  // 因子歷史驗證 — this symbol's stored record from the weekly run. Absent
+  // means nothing is muted or annotated, never an error.
+  const validationPromise = readInternalSetting(FACTOR_VALIDATION_KEY)
+    .then((raw) => parseValidation(raw)[meta.symbol] ?? null)
+    .catch(() => null);
   // 前進驗證證據 — the lab's own resolved paper trades for this symbol. Best
   // effort like the journal reads: no store or a failing read means no
   // evidence, and the signal is still produced.
@@ -538,6 +545,10 @@ async function buildSignalForSymbol(
   // dedupe working. A merge is bookkeeping, not missing evidence, and the
   // merged item's own factor text already says 已合併為一票 where the reader
   // looks for it.
+  // Before the dedupe, so a muted rule cannot carry a shared key's vote.
+  // Not a data gap: the muted item's own text says why, and the confidence
+  // score bills every gap line as missing evidence.
+  applyFactorValidation(rawBiasItems, await validationPromise);
   const deduped = dedupeBiasItems(rawBiasItems);
   // 面向學習 — a dimension with no predictive value on the book's own real
   // trades votes at half weight. Learned from the journal, subtract-only,

@@ -50,6 +50,13 @@ export interface BiasItem {
    * one falls back to dimension+factor, which can only ever merge with itself.
    */
   key?: string;
+  /**
+   * 因子驗證的規則代號 — which historically backtested rule produced this
+   * item (see lib/analysis/factor-validation.ts). Distinct from `key`:
+   * several rules can share one dedupe key (three crowding readings are one
+   * vote) and still each need their own track record.
+   */
+  rule?: string;
 }
 
 export type EntryStructureType =
