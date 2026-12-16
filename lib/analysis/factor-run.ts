@@ -6,6 +6,7 @@ import { fetchDeepD1 } from "../data-sources/deep-history";
 import { fetchFredHistory } from "../data-sources/fred";
 import { fetchViaProxy } from "../data-sources/yfinance";
 import { CONSTITUENTS } from "./earnings";
+import { technicalRuleEvents } from "./technical-replay";
 import {
   COT_HORIZON,
   cotRuleEvents,
@@ -48,6 +49,10 @@ export async function runFactorValidation(
   }
   const candles = price.candles;
   const rules: SymbolValidation["rules"] = {};
+  // 技術面投票 — the analyzer itself replayed on every historical window.
+  for (const [rule, ev] of Object.entries(technicalRuleEvents(candles))) {
+    rules[rule] = validateRule(ev, candles, DAILY_HORIZON);
+  }
   if (legacy || detail) {
     const events = cotRuleEvents(legacy ?? [], detail ?? [], kind, config.cotInverted);
     for (const [rule, ev] of Object.entries(events)) rules[rule] = validateRule(ev, candles, COT_HORIZON);

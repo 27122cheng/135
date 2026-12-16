@@ -47,7 +47,7 @@ jobs:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
           set -uo pipefail
-          symbols="EURUSD USDJPY GBPUSD XAUUSD NAS100 US30 WTI SPX500"
+          symbols="EURUSD USDJPY GBPUSD XAUUSD NAS100 GER40 US30 WTI SPX500"
           for symbol in $symbols; do
             echo "::group::factors $symbol"
             status=$(curl --silent --show-error --location \

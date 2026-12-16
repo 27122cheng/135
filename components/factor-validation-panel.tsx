@@ -10,6 +10,12 @@ import type { RuleStat, SymbolValidation, Verdict } from "@/lib/analysis/factor-
  */
 
 const RULE_LABEL: Record<string, string> = {
+  "tech-structure": "D1 結構 HH/HL",
+  "tech-ema-stack": "D1 EMA 完整排列",
+  "tech-ema-partial": "D1 主趨勢（排列未完整）",
+  "tech-rsi-divergence": "D1 RSI 背離",
+  "tech-macd": "D1 MACD 柱狀圖",
+  "tech-weekly": "W1 週線方向",
   "cot-slow-flow": "慢錢 4 週流向",
   "cot-fast-flow": "快錢 4 週流向",
   "cot-fast-crowding": "快錢擁擠（反向）",
@@ -47,7 +53,7 @@ export function FactorValidationPanel() {
   const symbols = Object.keys(data ?? {}).sort();
   return (
     <section className="rounded-xl border border-neutral-800 bg-neutral-900/40 p-3">
-      <h2 className="text-sm font-medium text-neutral-200">因子歷史驗證（籌碼與盤面，十年）</h2>
+      <h2 className="text-sm font-medium text-neutral-200">因子歷史驗證（技術面、籌碼、盤面，十年）</h2>
       <p className="mt-1 text-[11px] leading-relaxed text-neutral-500">
         每條規則在各商品的歷史上重播：訊號公布後 {"N"} 個交易日的方向，對照同期市場本身的上漲比例（基準）。
         勝率不高於基準的規則在即時訊號中不投票；樣本 20 次以下不判定。每週日由實驗室排程更新。

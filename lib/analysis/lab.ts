@@ -96,7 +96,27 @@ export const VERIFY_FLOOR = 0.55;
  * live trade floor's TRADE_MIN_EXPECTANCY_R: a condition promoted to a hard gate over every
  * live entry has to show more edge than the minimum a single plan needs.
  */
-export const LAB_MIN_EXPECTANCY_R = 1.0;
+export const LAB_MIN_EXPECTANCY_R = 0.35;
+/**
+ * 統計顯著門檻 — the mean R must sit at least this many standard errors above
+ * zero on BOTH halves.
+ *
+ * The +1.0R floor this replaced came from the old 80% × 1:1.5 target, and on
+ * ten years of real data no combination on any instrument could reach it:
+ * the baseline earns ~0.1R and the best real edges 0.3–0.8R. The lab verified
+ * nothing, so its gate and its vote were permanently off. The question the
+ * floor exists to answer is "is this edge real, given ~37,000 tries across
+ * the roster?", and that is a significance question, not a size one.
+ *
+ * At t ≥ 3 on each half independently (one-sided p ≈ 0.00135 each), the
+ * chance that a combination with no edge passes both is ≈ 1.8e-6; over
+ * 37,206 hypotheses that is ≈ 0.07 expected false discoveries. The expectancy
+ * floor stays at the live trade minimum, so a verified condition is never
+ * held to less than a single plan is.
+ */
+export const LAB_MIN_T = 3.0;
+/** One-sided normal tail at LAB_MIN_T, for the false-discovery estimate. */
+const LAB_T_TAIL = 0.00135;
 /**
  * Indicators need to warm up before any bar is a legitimate entry.
  *
@@ -164,6 +184,12 @@ export interface ConditionResult {
   entries: number;
   /** entries − trades: fired, but no structural stop to trade against. */
   unresolved: number;
+  /**
+   * t-statistic of the mean R (mean ÷ standard error). How many standard
+   * errors the expectancy sits above zero — what separates an edge from the
+   * luckiest of ~2,000 tries. Null under two trades.
+   */
+  tStat?: number | null;
 }
 
 /**
@@ -187,6 +213,7 @@ function run(
   let trades = 0;
   let entries = 0;
   let sumR = 0;
+  let sumR2 = 0;
   for (let i = Math.max(from, WARMUP); i < to - HORIZON; i++) {
     const a = ctx.atr[i];
     const entry = ctx.close[i];
@@ -215,6 +242,7 @@ function run(
     if (!exit) continue;
     trades++;
     sumR += exit.r;
+    sumR2 += exit.r * exit.r;
     const kind = classifyR(exit.r);
     if (kind === "win") wins++;
     else if (kind === "scratch") scratches++;
@@ -243,6 +271,15 @@ function run(
     expectancyR: trades > 0 ? Math.round((sumR / trades) * 100) / 100 : null,
     entries,
     unresolved: entries - trades,
+    tStat: (() => {
+      if (trades < 2) return null;
+      const mean = sumR / trades;
+      const variance = (sumR2 - trades * mean * mean) / (trades - 1);
+      // Every trade the same R: the mean is exact, so its significance is
+      // unbounded. Capped at ±99 so it survives JSON (Infinity does not).
+      if (!(variance > 1e-12)) return mean > 0 ? 99 : mean < 0 ? -99 : 0;
+      return Math.round((mean / Math.sqrt(variance / trades)) * 100) / 100;
+    })(),
   };
 }
 
@@ -291,6 +328,8 @@ export interface NearMiss extends LabFinding {
 export const NEAR_HIT_RATE_MARGIN = 0.05;
 /** An expectancy may miss its floor by at most this much R to count as "near". */
 export const NEAR_EXPECTANCY_MARGIN = 0.2;
+/** A t-statistic may miss LAB_MIN_T by at most this much to count as "near". */
+export const NEAR_T_MARGIN = 1.0;
 /** A sample count must reach at least this share of its requirement. */
 export const NEAR_SAMPLE_SHARE = 0.7;
 
@@ -324,6 +363,11 @@ export function shortfallsOf(f: LabFinding, floor: number): string[] | null {
       out.push(
         `${half}期望值 ${exp >= 0 ? "+" : ""}${exp}R，差 ${Math.round((LAB_MIN_EXPECTANCY_R - exp) * 100) / 100}R`,
       );
+    }
+    const t = result.tStat ?? null;
+    if (t === null || t < LAB_MIN_T) {
+      if (t === null || t < LAB_MIN_T - NEAR_T_MARGIN) return null;
+      out.push(`${half}顯著性 t=${t}，差 ${Math.round((LAB_MIN_T - t) * 100) / 100}（樣本多了會自然變大）`);
     }
   }
 
@@ -442,7 +486,9 @@ export function runLab(
       (inSample.hitRate ?? 0) >= floor &&
       (outOfSample.hitRate ?? 0) >= floor &&
       (inSample.expectancyR ?? -Infinity) >= LAB_MIN_EXPECTANCY_R &&
-      (outOfSample.expectancyR ?? -Infinity) >= LAB_MIN_EXPECTANCY_R;
+      (outOfSample.expectancyR ?? -Infinity) >= LAB_MIN_EXPECTANCY_R &&
+      (inSample.tStat ?? -Infinity) >= LAB_MIN_T &&
+      (outOfSample.tStat ?? -Infinity) >= LAB_MIN_T;
     const lift =
       inSample.hitRate !== null && baseline.inSample.hitRate !== null
         ? Math.round((inSample.hitRate - baseline.inSample.hitRate) * 1000) / 10
@@ -594,7 +640,8 @@ export function runLab(
   );
   notes.push(
     `通過門檻：樣本內至少 ${MIN_SAMPLE} 筆、樣本外至少 ${MIN_OUT_OF_SAMPLE} 筆（樣本外只有 30% 的資料，` +
-      `按同樣的發生率換算），兩邊期望值都要 ≥ +${LAB_MIN_EXPECTANCY_R}R（舊制 80% × 1:1.5 換算成 R 的同一條線），` +
+      `按同樣的發生率換算），兩邊期望值都要 ≥ +${LAB_MIN_EXPECTANCY_R}R（與單筆交易的最低門檻相同），` +
+      `兩邊的期望值都要在統計上顯著（t ≥ ${LAB_MIN_T}，約 2,000 個假設中靠運氣通過的期望數不到 0.1 個），` +
       `且兩邊勝率都要 ≥ ${Math.round(floor * 100)}%（可跟性下限 —— 期望值再高，輸太頻繁也拿不住）。` +
       `條件愈疊愈多，符合的 K 棒就愈少 —— 疊到樣本數不足的組合會在報告前就被剔除，` +
       `這正是防止「十一筆交易 100% 勝率」這種假發現的機制。`,
@@ -632,7 +679,8 @@ export function runLab(
     verified,
     nearMisses,
     tested,
-    expectedFalsePositives: Math.round(tested * 0.05),
+    // Both halves must clear t ≥ LAB_MIN_T independently.
+    expectedFalsePositives: Math.round(tested * LAB_T_TAIL * LAB_T_TAIL * 1000) / 1000,
     floor,
     minExpectancyR: LAB_MIN_EXPECTANCY_R,
     costPct: Math.round(costFraction * 100 * 1000) / 1000,

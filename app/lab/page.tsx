@@ -111,7 +111,7 @@ function FindingRow({
       </td>
       <td
         className={`py-2 text-right font-mono text-[11px] ${
-          inExp !== null && inExp >= minExpectancyR && inRate >= floor
+          inExp !== null && inExp >= minExpectancyR && inRate >= floor && (f.inSample.tStat ?? 0) >= 3
             ? "text-emerald-400"
             : "text-neutral-400"
         }`}
@@ -122,11 +122,12 @@ function FindingRow({
           title={`勝率 ${pct(f.inSample.hitRate)}．${f.inSample.trades} 筆成交／${f.inSample.entries} 次符合（${f.inSample.unresolved} 次沒有合理結構停損可掛）`}
         >
           {pct(f.inSample.hitRate)}·n={f.inSample.trades}/{f.inSample.entries}
+          {typeof f.inSample.tStat === "number" ? `·t=${f.inSample.tStat}` : ""}
         </span>
       </td>
       <td
         className={`py-2 text-right font-mono text-[11px] ${
-          outExp !== null && outExp >= minExpectancyR && outRate >= floor
+          outExp !== null && outExp >= minExpectancyR && outRate >= floor && (f.outOfSample.tStat ?? 0) >= 3
             ? "text-emerald-400"
             : "text-red-400/70"
         }`}
@@ -137,6 +138,7 @@ function FindingRow({
           title={`勝率 ${pct(f.outOfSample.hitRate)}．${f.outOfSample.trades} 筆成交／${f.outOfSample.entries} 次符合`}
         >
           {pct(f.outOfSample.hitRate)}·n={f.outOfSample.trades}/{f.outOfSample.entries}
+          {typeof f.outOfSample.tStat === "number" ? `·t=${f.outOfSample.tStat}` : ""}
         </span>
       </td>
       <td
