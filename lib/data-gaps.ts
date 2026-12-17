@@ -70,6 +70,9 @@ function isPermanent(gap: string): boolean {
  * "gaps" of which two were behaviour notes.
  */
 const INFORMATIONAL_PATTERNS = [
+  // Futures bars rescaled to the live spot quote — the data is there and
+  // priced in the right market; the line says how it was obtained.
+  /K 棒換算成現貨/,
   // Covers 加倉點, 波段變體, and whatever the next "declined by rule, with
   // the reason attached" note is — the prefix is the contract.
   /本次不提供/,

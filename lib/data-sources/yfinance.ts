@@ -126,6 +126,13 @@ export async function fetchYahooChart(
       `https://${host}.finance.yahoo.com/v8/finance/chart/${pathAndQuery}`,
       { headers: { "User-Agent": "Mozilla/5.0" } },
       8000,
+      // Yahoo's "No data found, symbol may be delisted" arrives as HTTP 404
+      // with a JSON error body, so fetchJson returns null and the answer
+      // looked like an outage: XAUUSD=X put the whole Yahoo source into
+      // backoff and the GC=F fallback asked a moment later was refused.
+      (failure) => {
+        if (diag && failure.kind === "http" && failure.status === 404) diag.answered = true;
+      },
     );
     if (data && diag) diag.answered = true;
     const res = data?.chart?.result?.[0];

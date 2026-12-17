@@ -38,6 +38,20 @@ import { BREADTH_PCT, HY_TIGHTEN, HY_WIDEN, VIX_INVERTED } from "./internals";
 export const PROOF_GATED_RULES = new Set(["cot-fast-crowding-trend", "cot-noncomm-crowding-trend"]);
 
 export const MIN_N = 20;
+/**
+ * 權重提升 — a validated rule voting at weight 1 is raised to 2 (the cap every
+ * single fact has) only when its edge is at least this many standard errors
+ * above the drift baseline. "Valid" (+5 pt) alone is not enough evidence to
+ * double a vote; significance is.
+ */
+export const PROMOTE_Z = 2.5;
+
+/** Standard errors the hit rate sits above the drift baseline. */
+export function edgeZ(s: RuleStat): number | null {
+  if (s.hitRate === null || s.baseRate === null || s.n <= 0) return null;
+  const p = Math.min(0.99, Math.max(0.01, s.baseRate));
+  return Math.round(((s.hitRate - s.baseRate) / Math.sqrt((p * (1 - p)) / s.n)) * 100) / 100;
+}
 export const VALID_EDGE = 0.05;
 export const COT_HORIZON = 20;
 export const DAILY_HORIZON = 10;
@@ -295,7 +309,12 @@ export function applyFactorValidation(items: BiasItem[], record: SymbolValidatio
       item.factor = `${item.factor}（歷史回測無預測力：${describeStat(stat)}，本次不投票）`;
       muted.push(item.rule);
     } else if (stat.verdict === "valid") {
-      item.evidence = `${item.evidence}；歷史驗證有效：${describeStat(stat)}`;
+      const z = edgeZ(stat);
+      if (z !== null && z >= PROMOTE_Z && item.weight === 1) {
+        item.weight = 2;
+        item.factor = `${item.factor}（歷史顯著 z=${z}，權重提升為 2）`;
+      }
+      item.evidence = `${item.evidence}；歷史驗證有效：${describeStat(stat)}${z !== null ? `，z=${z}` : ""}`;
       confirmed.push(item.rule);
     } else if (stat.verdict === "weak") {
       item.evidence = `${item.evidence}；歷史驗證偏弱：${describeStat(stat)}`;

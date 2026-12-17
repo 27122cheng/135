@@ -1,6 +1,6 @@
 import { forwardEvidenceDelta } from "./forward-evidence";
 import type { PathObstacle, TradeSignal } from "@/types/signal";
-import { isInformational } from "@/lib/data-gaps";
+import { groupDataGaps, isInformational, isStaleServed } from "@/lib/data-gaps";
 import { breadthOf } from "./evidence";
 
 /**
@@ -238,13 +238,17 @@ export function planConfidence(signal: TradeSignal): Confidence {
   // firing as designed, not evidence that failed to arrive. Billing them −3 as
   // "missing" punished a signal for its own bookkeeping — a B-grade setup lost
   // confidence points *because* the add-on rule correctly declined to add on.
-  const allGaps = (signal.data_gaps ?? []).filter((g) => !isInformational(g));
-  // "非即時" covers the frozen-proxy last resort ("僅剩行情代理的舊資料可用…
-  // 資料非即時") — data that was served, just old, which is the stale rate,
-  // not the missing one.
-  const stale = allGaps.filter(
-    (g) => g.includes("快取") || g.includes("stale") || g.includes("非即時"),
-  );
+  // Permanent limitations (no CFTC filing for the DAX, a source with no free
+  // tier) are not charged: the dimension simply does not exist for that
+  // instrument, its votes are already absent from the grade, and billing the
+  // absence on every scan held those instruments below the entry bar forever.
+  const permanent = new Set(groupDataGaps(signal.data_gaps ?? []).permanent);
+  const allGaps = (signal.data_gaps ?? []).filter((g) => !isInformational(g) && !permanent.has(g));
+  // Served-from-cache by the classifier's own patterns. This used to be
+  // `includes("快取")`, which also matched 「取得失敗，且無可用快取」 — no data
+  // AND no cache — and billed nine genuinely missing sources at the cheap
+  // stale rate on one EURUSD scan.
+  const stale = allGaps.filter((g) => isStaleServed(g));
   const aiRelated = allGaps.filter((g) => g.includes("AI") && !stale.includes(g));
   const missing = allGaps.filter((g) => !stale.includes(g) && !aiRelated.includes(g));
   if (allGaps.length > 0) {
