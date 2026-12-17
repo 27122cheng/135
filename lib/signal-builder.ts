@@ -15,7 +15,7 @@ import { circuitBreaker, stopCooldown } from "./journal/risk-guard";
 import { confidenceBand, contextVerdict } from "./journal/context-record";
 import { applyDimensionScales, dimensionAccuracy } from "./journal/dimension-accuracy";
 import { openRealPositionCount } from "./monitor/book";
-import { MAX_OPEN_POSITIONS } from "./analysis/sizing";
+import { MAX_OPEN_POSITIONS, MAX_TOTAL_POSITIONS } from "./analysis/sizing";
 import { buildThesis, playbookFor } from "./analysis/thesis";
 import { detectAllPatterns, patternContributions } from "./analysis/patterns";
 import { dedupeBiasItems } from "./analysis/evidence";
@@ -1157,9 +1157,15 @@ async function buildSignalForSymbol(
   // read per minute for the whole sweep. Only turns an enter into a wait.
   if (signal.trade_plan.stance === "enter") {
     const store = getSignalStore();
-    const open = store ? await openRealPositionCount(store).catch(() => 0) : 0;
-    if (open >= MAX_OPEN_POSITIONS) {
-      const note = `同時持倉已達上限 ${MAX_OPEN_POSITIONS} 筆（目前 ${open} 筆真實部位在跑），本次不開新倉`;
+    const book = store ? await openRealPositionCount(store).catch(() => ({ atRisk: 0, total: 0 })) : { atRisk: 0, total: 0 };
+    // At-risk positions fill the four slots; a protected runner (stop at or
+    // past entry) does not, but every position counts toward the total cap.
+    const full = book.atRisk >= MAX_OPEN_POSITIONS || book.total >= MAX_TOTAL_POSITIONS;
+    if (full) {
+      const note =
+        book.total >= MAX_TOTAL_POSITIONS
+          ? `同時持倉已達總上限 ${MAX_TOTAL_POSITIONS} 筆（含已保本 ${book.total - book.atRisk} 筆），本次不開新倉`
+          : `仍有風險的持倉已達上限 ${MAX_OPEN_POSITIONS} 筆（另有 ${book.total - book.atRisk} 筆已保本不佔額度），本次不開新倉`;
       signal.downgrades = [...(signal.downgrades ?? []), note];
       signal.trade_plan = {
         ...signal.trade_plan,

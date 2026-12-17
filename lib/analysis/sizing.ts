@@ -60,8 +60,10 @@ export interface SizingInput {
    * open real positions. Absent means unknown, and unknown never caps.
    */
   openRiskR?: number;
-  /** Open real positions, counted. Absent means unknown. */
+  /** Open real positions with loss risk still on the table. Absent means unknown. */
   openCount?: number;
+  /** Every open real position, protected runners included. Absent means unknown. */
+  totalOpen?: number;
 }
 
 /**
@@ -72,6 +74,18 @@ export interface SizingInput {
  * stops being managed and starts being watched.
  */
 export const MAX_OPEN_POSITIONS = 4;
+
+/**
+ * 總持倉上限 — every open real position, protected runners included.
+ *
+ * MAX_OPEN_POSITIONS counts positions with loss risk still on the table. A
+ * runner whose stop sits at or past its entry can no longer lose, and
+ * holding a slot for it blocked every new trade in production for a week
+ * (EURUSD scaled at breakeven + three others = "4 筆", nine A/A+ setups
+ * refused). The attention a one-person book can give is still finite, so
+ * protected runners count here instead.
+ */
+export const MAX_TOTAL_POSITIONS = 6;
 
 /**
  * 總曝險上限 — the book's open risk, in R, including the trade being sized.
@@ -158,7 +172,12 @@ export function positionSize(input: SizingInput): SizingResult | null {
   // only when nothing is left.
   let blocked: string | null = null;
   let heatFactor = 1;
-  if (input.openCount != null && input.openCount >= MAX_OPEN_POSITIONS) {
+  if (input.totalOpen != null && input.totalOpen >= MAX_TOTAL_POSITIONS) {
+    heatFactor = 0;
+    blocked =
+      `同時持倉已達總上限 ${MAX_TOTAL_POSITIONS} 筆（含已保本的部位，目前 ${input.totalOpen} 筆），` +
+      `不建議再開新倉 —— 先讓一筆結算。`;
+  } else if (input.openCount != null && input.openCount >= MAX_OPEN_POSITIONS) {
     heatFactor = 0;
     blocked =
       `同時持倉已達上限 ${MAX_OPEN_POSITIONS} 筆（目前 ${input.openCount} 筆真實部位），` +

@@ -46,7 +46,7 @@ export function PositionSizing({
   const [config, setConfig] = useState(() => loadSizingConfig());
   const [exposure, setExposure] = useState<Exposure>({ related: [], reasons: [], factor: 1 });
   /** 總曝險 — what the book already risks, from the positions the monitor holds. */
-  const [book, setBook] = useState<{ openRiskR: number; openCount: number } | null>(null);
+  const [book, setBook] = useState<{ openRiskR: number; openCount: number; totalOpen: number } | null>(null);
   /** 歷史最長連敗 — from the system's own settled trades, for the survival line. */
   const [lossStreak, setLossStreak] = useState<number | null>(null);
   /** 目前連敗 — drives the anti-martingale cut; a win resets it to 0. */
@@ -111,7 +111,18 @@ export function PositionSizing({
           });
           return sum + (r ?? 1);
         }, 0);
-        if (!cancelled) setBook({ openRiskR, openCount: openReal.length });
+        // At-risk positions fill the slots; protected runners only count
+        // toward the total cap — the same rule the signal's book gate uses.
+        const atRisk = openReal.filter((p) => {
+          const r = remainingRiskR({
+            direction: p.direction ?? null,
+            entry: p.entry ?? null,
+            stopLoss: p.stopLoss ?? null,
+            activeStop: p.activeStop ?? null,
+          });
+          return r === null || r > 0;
+        }).length;
+        if (!cancelled) setBook({ openRiskR, openCount: atRisk, totalOpen: openReal.length });
         const clusters = corr.report?.clusters ?? [];
         if (!cancelled) setExposure(correlatedExposure({ symbol, direction, held, clusters }));
       } catch {
@@ -148,6 +159,7 @@ export function PositionSizing({
     lossStreak: currentLossStreak,
     openRiskR: book?.openRiskR,
     openCount: book?.openCount,
+    totalOpen: book?.totalOpen,
   });
   if (!sizing) return null;
 

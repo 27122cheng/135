@@ -23,6 +23,7 @@ import { recordResolvedPlan } from "@/lib/journal/auto-log";
 import { maybeSendWeeklyDigest } from "@/lib/notify/weekly-digest";
 import { maybeSendDailyReport } from "@/lib/notify/daily-report-push";
 import { runIntradaySweepCapped } from "@/lib/intraday/sweep";
+import { legacyEnteredAt } from "@/lib/monitor/book";
 import { fetchEarningsRange, type EarningsRow } from "@/lib/data-sources/earnings-calendar";
 import { upcomingConstituentReports } from "@/lib/analysis/earnings";
 import { fetchOHLCV } from "@/lib/data-sources/ohlcv";
@@ -427,7 +428,7 @@ export async function GET(request: Request) {
       // the backtest measured this plan under.
       const read =
         memory.state === "entered" || memory.state === "added" || memory.state === "scaled"
-          ? await structureFor(meta, tracked.direction, gaps, tracked.enteredAt ?? null)
+          ? await structureFor(meta, tracked.direction, gaps, tracked.enteredAt ?? legacyEnteredAt(tracked))
           : null;
       // 論點失效 — the thesis's own regime invalidation, checked against
       // today's ER(20). Written on the card as 「什麼會證明我看錯」 and
