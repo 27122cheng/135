@@ -76,9 +76,10 @@ async function fetchKlines(
   interval: string,
   limit: number,
   endTime?: number,
+  host = "api.binance.com",
 ): Promise<Candle[] | null> {
   const url =
-    `https://api.binance.com/api/v3/klines?symbol=${encodeURIComponent(pair)}` +
+    `https://${host}/api/v3/klines?symbol=${encodeURIComponent(pair)}` +
     `&interval=${interval}&limit=${limit}` +
     (endTime ? `&endTime=${endTime}` : "");
   const rows = await fetchJson<Kline[]>(url, undefined, 7000);
@@ -108,6 +109,52 @@ export async function fetchBinanceOHLCV(
     limit: { perMinute: 30 },
     gaps,
     fn: () => fetchKlines(pair, interval, 1000),
+  });
+  return result?.value ?? null;
+}
+
+/** 日內 K 棒 — 15m / 1h, real-time and keyless. Short TTLs: a 15m bar is current for a minute. */
+export type IntradayInterval = "15m" | "1h";
+const INTRADAY_TTL_MS: Record<IntradayInterval, number> = { "15m": 60 * 1000, "1h": 5 * 60 * 1000 };
+
+/**
+ * Binance's market-data-only host. api.binance.com refuses requests from US
+ * IP addresses (HTTP 451), and serverless deployments usually run in a US
+ * region; this mirror serves the same /api/v3/klines without that block.
+ */
+export const BINANCE_DATA_HOST = "data-api.binance.vision";
+
+/**
+ * One rung of the intraday ladder, exported for the crypto-intraday module
+ * (which adds Kraken behind it). Tries the main host, then the data mirror.
+ */
+export async function fetchBinanceKlinesAnyHost(
+  pair: string,
+  interval: IntradayInterval,
+  limit: number,
+): Promise<{ candles: Candle[]; host: string } | null> {
+  for (const host of ["api.binance.com", BINANCE_DATA_HOST]) {
+    const candles = await fetchKlines(pair, interval, limit, undefined, host);
+    if (candles) return { candles, host };
+  }
+  return null;
+}
+
+export async function fetchBinanceIntraday(
+  pair: string,
+  interval: IntradayInterval,
+  gaps: string[],
+  limit = 400,
+): Promise<Candle[] | null> {
+  const result = await fetchFree<Candle[]>({
+    source: "crypto-intraday",
+    label: `Binance 日內 K 棒 (${pair} ${interval})`,
+    key: `binance:intraday:${pair}:${interval}:${limit}`,
+    ttlMs: INTRADAY_TTL_MS[interval],
+    staleMs: 6 * 60 * 60 * 1000,
+    limit: { perMinute: 30 },
+    gaps,
+    fn: async () => (await fetchBinanceKlinesAnyHost(pair, interval, limit))?.candles ?? null,
   });
   return result?.value ?? null;
 }

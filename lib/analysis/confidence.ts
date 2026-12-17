@@ -1,6 +1,6 @@
 import { forwardEvidenceDelta } from "./forward-evidence";
 import type { PathObstacle, TradeSignal } from "@/types/signal";
-import { isInformational } from "@/lib/data-gaps";
+import { groupDataGaps, isInformational, isStaleServed } from "@/lib/data-gaps";
 import { breadthOf } from "./evidence";
 
 /**
@@ -129,6 +129,52 @@ export const LEVEL_LABEL: Record<ConfidenceLevel, string> = {
  * does not see: the geometry of this specific entry, how much of the input was
  * missing, and whether the levels were chosen or defaulted.
  */
+/** Both samples need this many resolved trades before the comparison counts. */
+export const EDGE_MIN_RESOLVED = 30;
+/** Conditioned expectancy at least this far above the baseline earns the bonus. */
+export const EDGE_BONUS_R = 0.15;
+
+export function conditionEdge(bt: TradeSignal["plan_backtest"] | null | undefined): { delta: number; factor: string | null; edgeR: number | null } {
+  const base = bt?.baseline ?? null;
+  if (
+    !bt || bt.conditioned !== true || !base ||
+    bt.resolved < EDGE_MIN_RESOLVED || base.resolved < EDGE_MIN_RESOLVED ||
+    bt.expectancyR === null || base.expectancyR === null
+  ) {
+    return { delta: 0, factor: null, edgeR: null };
+  }
+  const edgeR = Math.round((bt.expectancyR - base.expectancyR) * 100) / 100;
+  const quote = `本條件 ${bt.expectancyR}R vs 全部 K 棒 ${base.expectancyR}R`;
+  if (edgeR >= EDGE_BONUS_R) return { delta: 3, factor: `條件優勢 +${edgeR}R（${quote}，+3）`, edgeR };
+  if (edgeR <= 0) return { delta: -5, factor: `條件沒有加分（${quote}：篩選後沒有比不篩選好，-5）`, edgeR };
+  return { delta: 0, factor: null, edgeR };
+}
+
+/** Decided visits needed before a level's hold rate counts. */
+export const RELIABILITY_MIN_DECIDED = 5;
+/** Structure within this share of the entry price counts as "under" it. */
+export const RELIABILITY_NEAR_PCT = 0.5;
+
+export function entryLevelReliability(signal: TradeSignal): { delta: number; factor: string | null } {
+  const plan = signal.trade_plan;
+  const entry = plan?.stance === "enter" ? plan.entry : signal.reference_plan?.entry ?? null;
+  if (entry === null || entry === undefined || !(entry > 0)) return { delta: 0, factor: null };
+  const role = signal.direction === "long" ? "support" : "resistance";
+  const near = (signal.entry_structures ?? [])
+    .filter((s) => s.role === role && s.reliability && s.reliability.rate !== null)
+    .filter((s) => (Math.abs(s.price - entry) / entry) * 100 <= RELIABILITY_NEAR_PCT)
+    .map((s) => ({ s, decided: s.reliability!.held + s.reliability!.broke }))
+    .filter((x) => x.decided >= RELIABILITY_MIN_DECIDED)
+    .sort((a, b) => b.decided - a.decided);
+  const pick = near[0];
+  if (!pick) return { delta: 0, factor: null };
+  const r = pick.s.reliability!;
+  const label = `${pick.s.timeframe} ${pick.s.type} ${pick.s.price} 過去守住 ${r.rate}%（${r.held}/${pick.decided}）`;
+  if (r.rate! >= 65) return { delta: 3, factor: `進場位置可靠：${label}（+3）` };
+  if (r.rate! < 45) return { delta: -5, factor: `進場位置常被打穿：${label}（-5）` };
+  return { delta: 0, factor: null };
+}
+
 export function planConfidence(signal: TradeSignal): Confidence {
   const factors: string[] = [];
   let score = GRADE_BASE[signal.grade] ?? 40;
@@ -192,13 +238,17 @@ export function planConfidence(signal: TradeSignal): Confidence {
   // firing as designed, not evidence that failed to arrive. Billing them −3 as
   // "missing" punished a signal for its own bookkeeping — a B-grade setup lost
   // confidence points *because* the add-on rule correctly declined to add on.
-  const allGaps = (signal.data_gaps ?? []).filter((g) => !isInformational(g));
-  // "非即時" covers the frozen-proxy last resort ("僅剩行情代理的舊資料可用…
-  // 資料非即時") — data that was served, just old, which is the stale rate,
-  // not the missing one.
-  const stale = allGaps.filter(
-    (g) => g.includes("快取") || g.includes("stale") || g.includes("非即時"),
-  );
+  // Permanent limitations (no CFTC filing for the DAX, a source with no free
+  // tier) are not charged: the dimension simply does not exist for that
+  // instrument, its votes are already absent from the grade, and billing the
+  // absence on every scan held those instruments below the entry bar forever.
+  const permanent = new Set(groupDataGaps(signal.data_gaps ?? []).permanent);
+  const allGaps = (signal.data_gaps ?? []).filter((g) => !isInformational(g) && !permanent.has(g));
+  // Served-from-cache by the classifier's own patterns. This used to be
+  // `includes("快取")`, which also matched 「取得失敗，且無可用快取」 — no data
+  // AND no cache — and billed nine genuinely missing sources at the cheap
+  // stale rate on one EURUSD scan.
+  const stale = allGaps.filter((g) => isStaleServed(g));
   const aiRelated = allGaps.filter((g) => g.includes("AI") && !stale.includes(g));
   const missing = allGaps.filter((g) => !stale.includes(g) && !aiRelated.includes(g));
   if (allGaps.length > 0) {
@@ -248,6 +298,23 @@ export function planConfidence(signal: TradeSignal): Confidence {
     }
   } else if (bt) {
     factors.push(`本地回測樣本僅 ${bt.resolved} 次，不足以調整信心度`);
+  }
+
+  // 條件優勢 — did the regime filter that drew the backtest sample actually
+  // beat walking the same geometry over every bar? A conditioned +0.4R next
+  // to an unconditioned +0.4R is the market's drift, not this setup's edge.
+  const edge = conditionEdge(bt);
+  if (edge.delta !== 0) {
+    score += edge.delta;
+    factors.push(edge.factor!);
+  }
+
+  // 位置可靠度 — how often the structure under the entry held when price
+  // came to it before. Measured on the level's own history.
+  const held = entryLevelReliability(signal);
+  if (held.delta !== 0) {
+    score += held.delta;
+    factors.push(held.factor!);
   }
 
   // 前進驗證證據 — the lab's own scoreboard, which was being measured and

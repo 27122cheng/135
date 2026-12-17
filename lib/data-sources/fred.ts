@@ -162,3 +162,42 @@ export async function fetchRealRate(gaps: string[]): Promise<RealRateResult | nu
     t10yie: t10yie.latest.value,
   };
 }
+
+/**
+ * Long history for one series — for the weekly factor validation, not the
+ * live scan. The CSV path keeps every observation from `years` back (the
+ * live reader trims to the last 30). Same quota bucket; a separate cache key.
+ */
+export async function fetchFredHistory(
+  seriesId: string,
+  years: number,
+  gaps: string[],
+): Promise<FredPoint[] | null> {
+  const result = await fetchFree<FredPoint[]>({
+    source: "fred",
+    label: `FRED ${seriesId}（${years} 年歷史）`,
+    key: `fred:history:${seriesId}:${years}`,
+    ttlMs: 24 * 60 * 60 * 1000,
+    limit: FRED_LIMIT,
+    gaps,
+    fn: async () => {
+      const start = new Date(Date.now() - years * 365.25 * 86_400_000).toISOString().slice(0, 10);
+      const csv = await fetchText(
+        `https://fred.stlouisfed.org/graph/fredgraph.csv?id=${seriesId}&cosd=${start}`,
+        { headers: { "User-Agent": "Mozilla/5.0" } },
+        20000,
+      );
+      if (!csv) return null;
+      const points: FredPoint[] = [];
+      for (const line of csv.trim().split(/\r?\n/).slice(1)) {
+        const [date, raw] = line.split(",");
+        if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date.trim())) continue;
+        const t = (raw ?? "").trim();
+        const value = t === "." || t === "" ? null : Number(t);
+        points.push({ date: date.trim(), value: Number.isFinite(value as number) ? value : null });
+      }
+      return points.length > 0 ? points : null;
+    },
+  });
+  return result?.value ?? null;
+}

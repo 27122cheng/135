@@ -14,12 +14,28 @@ export interface CotReport {
   noncommercialShort: number;
   netNonCommercial: number;
   openInterest: number;
+  /**
+   * 商業避險者 — producers, merchants and other hedgers. Optional: cached
+   * rows from before the field was selected lack it.
+   */
+  commercialLong?: number;
+  commercialShort?: number;
+  netCommercial?: number;
 }
+
+/**
+ * Three years of weekly reports — the conventional COT-index window. The
+ * fetch used to stop at 60 rows, so the "three-year" index really covered
+ * fourteen months.
+ */
+export const COT_HISTORY_WEEKS = 160;
 
 interface CftcRow {
   report_date_as_yyyy_mm_dd: string;
   noncomm_positions_long_all: string;
   noncomm_positions_short_all: string;
+  comm_positions_long_all?: string;
+  comm_positions_short_all?: string;
   open_interest_all: string;
   /** Present when several candidate codes were queried at once. */
   cftc_contract_market_code?: string;
@@ -46,6 +62,8 @@ export async function fetchCotReport(
    */
   contractCode: string | string[],
   gaps: string[],
+  /** History length; the live scan uses three years, the factor validation ten. */
+  weeks: number = COT_HISTORY_WEEKS,
 ): Promise<CotReport[] | null> {
   const codes = (Array.isArray(contractCode) ? contractCode : [contractCode]).filter(Boolean);
   if (codes.length === 0) return null;
@@ -59,7 +77,7 @@ export async function fetchCotReport(
   const result = await fetchFree<CotReport[]>({
     source: "cftc",
     label: `CFTC COT (${label})`,
-    key: `cftc:${codes.join("|")}`,
+    key: `cftc:v2:${weeks}:${codes.join("|")}`,
     ttlMs: 6 * 60 * 60 * 1000,
     limit: CFTC_LIMIT,
     gaps,
@@ -77,7 +95,11 @@ export async function fetchCotReport(
       // fetch implementation to normalise it, which is not something to bet on.
       // Enough rows that a multi-code query still returns a full 52-week window
       // for whichever code actually has one.
-      `&$order=${encodeURIComponent("report_date_as_yyyy_mm_dd DESC")}&$limit=${60 * codes.length}`;
+      `&$order=${encodeURIComponent("report_date_as_yyyy_mm_dd DESC")}&$limit=${weeks * codes.length}` +
+      // 133 columns per row otherwise; three years of them is most of a megabyte.
+      `&$select=${encodeURIComponent(
+        "report_date_as_yyyy_mm_dd,cftc_contract_market_code,noncomm_positions_long_all,noncomm_positions_short_all,comm_positions_long_all,comm_positions_short_all,open_interest_all",
+      )}`;
     // 20s, not the 6s default: a filtered Socrata query over the full COT
     // history routinely takes longer than 6s from a cold cache, and timing out
     // was being recorded as a source failure — which then tripped the backoff
@@ -111,12 +133,16 @@ export async function fetchCotReport(
         if (!r.report_date_as_yyyy_mm_dd || !Number.isFinite(long) || !Number.isFinite(short)) {
           return null;
         }
+        const cl = Number(r.comm_positions_long_all);
+        const cs = Number(r.comm_positions_short_all);
+        const hasComm = Number.isFinite(cl) && Number.isFinite(cs) && r.comm_positions_long_all !== undefined;
         return {
           reportDate: r.report_date_as_yyyy_mm_dd.slice(0, 10),
           noncommercialLong: long,
           noncommercialShort: short,
           netNonCommercial: long - short,
           openInterest: Number.isFinite(oi) ? oi : 0,
+          ...(hasComm ? { commercialLong: cl, commercialShort: cs, netCommercial: cl - cs } : {}),
         };
       })
       .filter((r): r is CotReport => r !== null)

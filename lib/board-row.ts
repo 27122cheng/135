@@ -1,3 +1,4 @@
+import { entryChecklist } from "@/lib/analysis/checklist";
 import { COMMODITIES, type AddOnLevel, type Grade, type SignalRow } from "@/types/signal";
 import { groupDataGaps } from "@/lib/data-gaps";
 import { summariseRegime } from "@/lib/analysis/regime-summary";
@@ -123,6 +124,12 @@ export interface BoardRow {
    */
   notPushedReason: string | null;
   /**
+   * 進場前七關 — pass / warn / fail counts from lib/analysis/checklist.ts,
+   * so the board can say 「七關 6/7」 without opening the card. Null when the
+   * symbol has never been scanned.
+   */
+  checklist: { passed: number; warned: number; failed: number } | null;
+  /**
    * Structure-derived levels, present on every scanned row including the ones
    * that stood aside. Null only when the symbol has never been scanned.
    */
@@ -215,6 +222,7 @@ export function toBoardRow(meta: (typeof COMMODITIES)[number], row: SignalRow | 
       summary: null,
       waitFor: null,
       notPushedReason: null,
+      checklist: null,
       reference: null,
       referenceNote: null,
       generatedAt: null,
@@ -252,6 +260,14 @@ export function toBoardRow(meta: (typeof COMMODITIES)[number], row: SignalRow | 
     // The same predicate the refresh route and the monitor use, so the label,
     // the signal push and the fill push cannot disagree about one signal.
     notPushedReason: plan?.stance === "enter" ? pushWorthiness(row).reason : null,
+    checklist: (() => {
+      try {
+        const c = entryChecklist(row);
+        return { passed: c.passed, warned: c.warned, failed: c.failed };
+      } catch {
+        return null;
+      }
+    })(),
     reference: toReference(row),
     referenceNote: Array.isArray(row.data_gaps)
       ? ((row.data_gaps as string[]).find((g) => g.startsWith("本次不提供參考價位")) ?? null)

@@ -8,9 +8,19 @@ import { fetchFree } from "./free-source";
 import { fetchJson } from "./http";
 import { fetchStooqText } from "./stooq-fetch";
 import { fetchTwelveDataOHLCV } from "./twelvedata";
-import { fetchViaProxy, OHLCV_TTL_MS, type Candle } from "./yfinance";
+import { fetchLatestPrice, fetchViaProxy, OHLCV_TTL_MS, type Candle } from "./yfinance";
 
 export type { Candle } from "./yfinance";
+
+/** A related contract with every timeframe, for a spot ticker Yahoo no longer serves. */
+export const OHLCV_ALIASES: Partial<Record<string, { ticker: string; label: string }>> = {
+  XAUUSD: { ticker: "GC=F", label: "COMEX 黃金期貨連續合約" },
+};
+
+/** Every price field times `ratio`; volume untouched. */
+export function rescaleCandles(candles: Candle[], ratio: number): Candle[] {
+  return candles.map((c) => ({ ...c, open: c.open * ratio, high: c.high * ratio, low: c.low * ratio, close: c.close * ratio }));
+}
 
 export interface OHLCVResult {
   symbol: string;
@@ -286,6 +296,43 @@ export async function fetchOHLCV(
     return { symbol: meta.symbol, timeframe, candles: fmp, source: "fmp", stale: false };
   }
   attempts.push(...fmpGaps);
+
+  // 期貨代替現貨 — the last free rung before the frozen answer. Yahoo stopped
+  // serving XAUUSD=X ("No data found, symbol may be delisted"), so live gold
+  // had no H4 at all without a Twelve Data key: Stooq is daily-only. COMEX
+  // GC=F has every timeframe but trades ~1% above spot (contango), and
+  // levels built on it would put every entry and stop ~$40 off the price
+  // the reader trades. So the bars are rescaled by today's spot ÷ futures
+  // ratio from the live spot quote; without a fresh spot quote the rung is
+  // skipped rather than serving prices in the wrong market.
+  const alias = OHLCV_ALIASES[meta.symbol];
+  if (alias) {
+    const aliasGaps: string[] = [];
+    const aliased = await fetchViaProxy(alias.ticker, timeframe, aliasGaps);
+    const lastAlias = aliased?.candles.at(-1);
+    const aliasFresh = lastAlias !== undefined && Date.now() - new Date(lastAlias.time).getTime() <= FROZEN_AFTER_MS;
+    if (aliased && lastAlias && aliasFresh) {
+      const spot = await fetchLatestPrice(meta.yfinanceSymbol, [], meta.stooqSymbol, meta.symbol).catch(() => null);
+      const ratio = spot && spot.ageMinutes <= 240 && lastAlias.close > 0 ? spot.price / lastAlias.close : null;
+      if (ratio !== null && ratio > 0.95 && ratio < 1.05) {
+        promoteStale(aliasGaps);
+        gaps.push(
+          `${meta.symbol} ${timeframe} 以 ${alias.ticker}（${alias.label}）K 棒換算成現貨：` +
+            `比例 ${ratio.toFixed(4)}（基差 ${((1 - ratio) * 100).toFixed(2)}%），結構與 ATR 不受影響`,
+        );
+        return {
+          symbol: meta.symbol,
+          timeframe,
+          candles: rescaleCandles(aliased.candles, ratio),
+          source: "yfinance-proxy",
+          stale: aliased.stale,
+        };
+      }
+      attempts.push(`${alias.ticker} 有 K 棒，但沒有新鮮的現貨報價可換算基差，不以期貨價位代替現貨`);
+    } else {
+      attempts.push(...aliasGaps, `${alias.ticker} 無回應`);
+    }
+  }
 
   // The frozen proxy answer is still the last resort: rejecting it existed to
   // let a *better* source answer, and none did. An 11-day-old series labelled

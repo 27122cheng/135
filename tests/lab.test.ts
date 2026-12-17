@@ -2,6 +2,7 @@ import { check, report } from "./_harness";
 import {
   CONDITIONS,
   LAB_MIN_EXPECTANCY_R,
+  LAB_MIN_T,
   VERIFY_FLOOR,
   buildContext,
   runLab,
@@ -88,8 +89,8 @@ const meta = { symbol: "XAUUSD", category: "metal" as const };
   check("the hold-out share is stated", r.notes.some((n) => n.includes("70%")), r.notes);
   check("and so is the multiple-testing count",
     r.notes.some((n) => n.includes("個假設")), r.notes);
-  check("the false-positive estimate scales with the tests run",
-    r.expectedFalsePositives === Math.round(r.tested * 0.05), {
+  check("the false-positive estimate is the chance of passing both halves by luck",
+    r.expectedFalsePositives === Math.round(r.tested * 0.00135 * 0.00135 * 1000) / 1000, {
       tested: r.tested, fp: r.expectedFalsePositives,
     });
 
@@ -100,7 +101,9 @@ const meta = { symbol: "XAUUSD", category: "metal" as const };
       ((f.inSample.hitRate ?? 0) < r.floor ||
         (f.outOfSample.hitRate ?? 0) < r.floor ||
         (f.inSample.expectancyR ?? -1) < r.minExpectancyR ||
-        (f.outOfSample.expectancyR ?? -1) < r.minExpectancyR),
+        (f.outOfSample.expectancyR ?? -1) < r.minExpectancyR ||
+        (f.inSample.tStat ?? 0) < LAB_MIN_T ||
+        (f.outOfSample.tStat ?? 0) < LAB_MIN_T),
   );
   check("a finding is never verified on one half alone", badlyVerified.length === 0, badlyVerified);
 
@@ -122,8 +125,8 @@ const meta = { symbol: "XAUUSD", category: "metal" as const };
   check("every reported finding meets the 100-trade floor",
     [...r.solo, ...r.pairs].every((f) => f.inSample.trades >= 100),
     [...r.solo, ...r.pairs].filter((f) => f.inSample.trades < 100).map((f) => f.inSample.trades));
-  check("the adoption floors are expectancy +1R and 55% followability",
-    r.floor === 0.55 && VERIFY_FLOOR === 0.55 && r.minExpectancyR === 1,
+  check("the adoption floors are +0.35R, t ≥ 3 on both halves, and 55% followability",
+    r.floor === 0.55 && VERIFY_FLOOR === 0.55 && r.minExpectancyR === 0.35 && LAB_MIN_T === 3,
     { floor: r.floor, minExpectancyR: r.minExpectancyR });
   check("the criteria are stated in the report",
     r.notes.some((n) => n.includes("100") && n.includes("R") && n.includes("55%")), r.notes);
@@ -247,7 +250,7 @@ const meta = { symbol: "XAUUSD", category: "metal" as const };
 
 // ── 接近通過 says exactly what is missing, and only when "near" is honest ──
 {
-  const result = (trades: number, hitRate: number, expectancyR = 1.2) => ({
+  const result = (trades: number, hitRate: number, expectancyR = 1.2, tStat = 4) => ({
     trades,
     wins: Math.round(trades * hitRate),
     scratches: 0,
@@ -255,6 +258,7 @@ const meta = { symbol: "XAUUSD", category: "metal" as const };
     expectancyR,
     entries: trades,
     unresolved: 0,
+    tStat,
   });
   const finding = (
     inRate: number,
@@ -262,11 +266,12 @@ const meta = { symbol: "XAUUSD", category: "metal" as const };
     outTrades: number,
     verified = false,
     outExp = 1.2,
+    outT = 4,
   ): LabFinding => ({
     ids: ["a"],
     labels: ["A"],
     inSample: result(120, inRate),
-    outOfSample: result(outTrades, outRate, outExp),
+    outOfSample: result(outTrades, outRate, outExp, outT),
     verified,
     lift: 1,
   });
@@ -282,12 +287,18 @@ const meta = { symbol: "XAUUSD", category: "metal" as const };
   check("a hit rate more than 5 points short is not 'near'",
     shortfallsOf(finding(0.6, 0.45, 50), 0.55) === null);
 
-  const exp = shortfallsOf(finding(0.6, 0.6, 50, false, 0.9), 0.55);
+  const exp = shortfallsOf(finding(0.6, 0.6, 50, false, 0.25), 0.55);
   check("an expectancy just short is named in R",
-    exp !== null && exp.length === 1 && exp[0].includes("0.9R") && exp[0].includes("0.1R"), exp);
+    exp !== null && exp.length === 1 && exp[0].includes("0.25R") && exp[0].includes("0.1R"), exp);
 
   check("an expectancy far short is not 'near'",
-    shortfallsOf(finding(0.6, 0.6, 50, false, 0.7), 0.55) === null);
+    shortfallsOf(finding(0.6, 0.6, 50, false, 0.1), 0.55) === null);
+
+  const sig = shortfallsOf(finding(0.6, 0.6, 50, false, 1.2, 2.4), 0.55);
+  check("a t-statistic just short of 3 is named",
+    sig !== null && sig.length === 1 && sig[0].includes("t=2.4") && sig[0].includes("0.6"), sig);
+  check("a t-statistic far short is not 'near'",
+    shortfallsOf(finding(0.6, 0.6, 50, false, 1.2, 1.5), 0.55) === null);
 
   const sample = shortfallsOf(finding(0.6, 0.6, 38), 0.55);
   check("a thin out-of-sample count is named, with the count remaining",

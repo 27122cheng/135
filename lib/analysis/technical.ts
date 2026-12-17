@@ -1,5 +1,6 @@
 import type { BiasItem, EntryStructure, PathObstacle, Timeframe } from "@/types/signal";
 import type { Candle } from "../data-sources/ohlcv";
+import { levelReliability } from "./level-reliability";
 import { efficiencyRatio, ema, findSwingPoints, macd, rsi, strengthFromTouches, countTouches } from "./indicators";
 import { candleSignals, falseBreakSignal, unfilledGapSignal } from "./candles";
 import { clusterSwings, collectSwings, describeLevel, levelTolerance, type PriceLevel } from "./levels";
@@ -103,6 +104,7 @@ export function analyzeTechnical(
         const baseWeight: 1 | 2 = matured ? 2 : 1;
         biasItems.push({
           dimension: "技術面",
+          rule: "tech-structure",
           factor:
             `D1 結構 ${latestUp ? "HH/HL" : "LH/LL"}${matured ? "（連兩段同向，成熟趨勢）" : "（僅最近一段，單段趨勢）"}：${trail}` +
             chopNote,
@@ -144,6 +146,7 @@ export function analyzeTechnical(
       if (price > ema20 && ema20 > ema50 && ema50 > ema200) {
         biasItems.push({
           dimension: "技術面",
+          rule: "tech-ema-stack",
           factor: `D1 EMA 多頭排列：價格${round(price)} > EMA20 > EMA50 > EMA200${chopNote}`,
           direction: "long",
           weight: trendWeight(2),
@@ -153,6 +156,7 @@ export function analyzeTechnical(
       } else if (price < ema20 && ema20 < ema50 && ema50 < ema200) {
         biasItems.push({
           dimension: "技術面",
+          rule: "tech-ema-stack",
           factor: `D1 EMA 空頭排列：價格${round(price)} < EMA20 < EMA50 < EMA200${chopNote}`,
           direction: "short",
           weight: trendWeight(2),
@@ -162,6 +166,7 @@ export function analyzeTechnical(
       } else if (price > ema50 && ema50 > ema200 && slope50 > 0) {
         biasItems.push({
           dimension: "技術面",
+          rule: "tech-ema-partial",
           factor: `D1 主趨勢偏多（排列未完整）：價格 > EMA50 > EMA200 且 EMA50 上斜，EMA20 糾結中${chopNote}`,
           direction: "long",
           weight: trendWeight(1),
@@ -171,6 +176,7 @@ export function analyzeTechnical(
       } else if (price < ema50 && ema50 < ema200 && slope50 < 0) {
         biasItems.push({
           dimension: "技術面",
+          rule: "tech-ema-partial",
           factor: `D1 主趨勢偏空（排列未完整）：價格 < EMA50 < EMA200 且 EMA50 下斜，EMA20 糾結中${chopNote}`,
           direction: "short",
           weight: trendWeight(1),
@@ -220,6 +226,7 @@ export function analyzeTechnical(
       if (r1 != null && r2 != null && h2.price > h1.price && r2 < r1) {
         biasItems.push({
           dimension: "技術面",
+          rule: "tech-rsi-divergence",
           factor: `D1 RSI 頂背離：價格創新高 (${round(h1.price)}→${round(h2.price)}) 但 RSI 走低 (${round(r1)}→${round(r2)})`,
           direction: "short",
           weight: 1,
@@ -235,6 +242,7 @@ export function analyzeTechnical(
       if (r1 != null && r2 != null && l2.price < l1.price && r2 > r1) {
         biasItems.push({
           dimension: "技術面",
+          rule: "tech-rsi-divergence",
           factor: `D1 RSI 底背離：價格創新低 (${round(l1.price)}→${round(l2.price)}) 但 RSI 走高 (${round(r1)}→${round(r2)})`,
           direction: "long",
           weight: 1,
@@ -250,6 +258,7 @@ export function analyzeTechnical(
     if (lastHist != null) {
       biasItems.push({
         dimension: "技術面",
+        rule: "tech-macd",
         factor: `D1 MACD 柱狀圖 ${lastHist > 0 ? "翻正" : "翻負"} (${round(lastHist)})`,
         direction: lastHist > 0 ? "long" : lastHist < 0 ? "short" : "neutral",
         weight: 1,
@@ -283,6 +292,7 @@ export function analyzeTechnical(
       if (upW && priceW > emaW20) {
         biasItems.push({
           dimension: "技術面",
+          rule: "tech-weekly",
           factor: "W1 週線偏多：價格在週線 EMA20 之上且週線結構 HH/HL",
           direction: "long",
           weight: 1,
@@ -292,6 +302,7 @@ export function analyzeTechnical(
       } else if (downW && priceW < emaW20) {
         biasItems.push({
           dimension: "技術面",
+          rule: "tech-weekly",
           factor: "W1 週線偏空：價格在週線 EMA20 之下且週線結構 LH/LL",
           direction: "short",
           weight: 1,
@@ -430,6 +441,15 @@ export function analyzeTechnical(
   // Unfilled gaps are position information, not a vote — see the module note.
   const gapItem = unfilledGapSignal("D1", d1);
   if (gapItem) biasItems.push(gapItem);
+
+  // 可靠度 — how often each level held when visited, on its own timeframe's
+  // bars. Measured, so the card can say 「守住 7/9」 beside 「測試 3 次」.
+  for (const st of entryStructures) {
+    const bars = st.timeframe === "H4" ? candlesByTf.H4 : d1;
+    if (!bars) continue;
+    const r = levelReliability(bars, st.price, st.role, atrForLevels ?? atrD1);
+    if (r.touches > 0) st.reliability = r;
+  }
 
   return { biasItems, entryStructures, pathObstacles, atrD1 };
 }
