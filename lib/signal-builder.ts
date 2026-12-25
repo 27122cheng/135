@@ -757,6 +757,7 @@ async function buildSignalForSymbol(
       stop_loss: finalStopLoss,
       take_profits: takeProfits,
       entry_structures: technical.entryStructures,
+      volume_profile: technical.profile ?? null,
     },
     atrD1,
   );

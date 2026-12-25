@@ -10,6 +10,28 @@ import type { PlanBacktest } from "@/types/signal";
 interface Candidate {
   price: number;
   label: string;
+  /** A pullback entry: it is bought (sold) AT a level, so it carries its own stops beyond that level. */
+  pullback?: boolean;
+}
+
+/**
+ * 每個進場配自己的停損 — the stop list used to be a few fixed prices shared by
+ * every entry. A deeper pullback entry then sat 0.02×ATR above the structural
+ * stop (a stop inside one tick of noise, scored as a 60R–90R "geometry"), or
+ * below it (no valid trade at all — 38 of USDJPY's 54 combinations on
+ * 2026-12-25). A pullback entry is taken AT a level; its honest stop is just
+ * beyond that level. So each pullback entry adds two stops of its own, at
+ * ENTRY_STOP_ATR multiples beyond the entry, and the backtest picks.
+ */
+export const ENTRY_STOP_ATR = [0.75, 1.25];
+
+export function stopsFor(entry: Candidate, shared: Candidate[], direction: "long" | "short", atr: number | null): Candidate[] {
+  if (!entry.pullback || !atr || atr <= 0) return shared;
+  const own = ENTRY_STOP_ATR.map((m) => ({
+    price: round(direction === "long" ? entry.price - atr * m : entry.price + atr * m),
+    label: `進場價位外 ${m}×ATR（回測的價位失守即出場）`,
+  }));
+  return [...shared, ...own];
 }
 
 export interface TradePlanInput {
@@ -184,7 +206,7 @@ export function decideStance(input: TradePlanInput): StanceVerdict {
   // refusing here on the default choice while a workable pair exists would
   // stand aside from a trade the rules actually permit.
   const anyWorkable = input.entryCandidates.some((entry) =>
-    input.slCandidates.some((sl) =>
+    stopsFor(entry, input.slCandidates, input.direction, input.atr ?? null).some((sl) =>
       input.tpCandidates.some((tp) => {
         const rr = riskReward(input.direction, entry.price, sl.price, tp.price);
         return rr !== null && rr >= MIN_RISK_REWARD;
@@ -569,7 +591,7 @@ function viableCombos(input: TradePlanInput, profile: HorizonProfile): ComboScre
   let badRr = 0;
 
   for (const entry of input.entryCandidates) {
-    for (const sl of input.slCandidates) {
+    for (const sl of stopsFor(entry, input.slCandidates, input.direction, atr)) {
       for (const tp of input.tpCandidates) {
         const rr = riskReward(input.direction, entry.price, sl.price, tp.price);
         if (rr === null || rr < MIN_RISK_REWARD) {
@@ -601,9 +623,16 @@ function viableCombos(input: TradePlanInput, profile: HorizonProfile): ComboScre
   // rather than refusing outright, fall back to the ratio-only set and say the
   // sizing screens found nothing. Standing aside is still available downstream
   // if the geometry is genuinely unusable.
+  //
+  // Only the *target* screen is relaxed. A stop inside the noise is never
+  // re-admitted: its R unit is a fraction of a bar's range, so every number
+  // the backtest reports in R explodes (USDJPY 2026-12-25: "average win
+  // +114.92R, average loss −3.75R") and ranking by expectancy picks the
+  // most absurd one.
   if (out.length === 0 && atr) {
     for (const entry of input.entryCandidates) {
-      for (const sl of input.slCandidates) {
+      for (const sl of stopsFor(entry, input.slCandidates, input.direction, atr)) {
+        if (Math.abs(entry.price - sl.price) < atr * MIN_STOP_ATR) continue;
         for (const tp of input.tpCandidates) {
           const rr = riskReward(input.direction, entry.price, sl.price, tp.price);
           if (rr === null || rr < MIN_RISK_REWARD) continue;
@@ -611,7 +640,7 @@ function viableCombos(input: TradePlanInput, profile: HorizonProfile): ComboScre
         }
       }
     }
-    if (out.length > 0) rejected.push("沒有任何組合同時通過停損與停利的 ATR 篩選，改用未篩選的組合");
+    if (out.length > 0) rejected.push("沒有任何組合通過停利距離的 ATR 篩選，改用停利不設上限的組合（停損仍須在雜訊之外）");
   }
 
   return { combos: out, rejected };
@@ -1164,7 +1193,7 @@ export function collectCandidates(
   signal: Pick<
     TradeSignal,
     "direction" | "entry_zone" | "stop_loss" | "take_profits" | "entry_structures"
-  >,
+  > & { volume_profile?: TradeSignal["volume_profile"] },
   atr: number | null,
 ): { entryCandidates: Candidate[]; slCandidates: Candidate[]; tpCandidates: Candidate[] } {
   const mid = (signal.entry_zone.low + signal.entry_zone.high) / 2;
@@ -1179,6 +1208,7 @@ export function collectCandidates(
       entryCandidates.push({
         price: round(s.price),
         label: `等回測 ${s.timeframe} ${s.type}（強度 ${s.strength}，距現價 ${s.distance_pct}%）`,
+        pullback: true,
       });
     }
   }
@@ -1214,6 +1244,38 @@ export function collectCandidates(
     price: tp.price,
     label: `${tp.structure}｜${tp.reason}`,
   }));
+
+  // 成交量分布價位 — the auction's own reference prices, offered to the
+  // search like any structure: a value-area edge or the POC as a pullback
+  // entry, and the POC, the far value edge or an untouched (naked) POC as a
+  // target. Nothing is forced: each combination is backtested on this
+  // instrument's candles and only chosen if it measures best. Without these
+  // the menu was sometimes two combinations, and when both lost the veto
+  // stood the trade aside even though the direction was sound.
+  const vp = signal.volume_profile;
+  if (vp) {
+    const long = signal.direction === "long";
+    const tol = (atr ?? vp.profile.step) * 0.25;
+    const fresh = (list: Candidate[], price: number) => list.every((c) => Math.abs(c.price - price) > tol);
+    const entries: Array<{ price: number; label: string }> = [
+      { price: long ? vp.profile.val : vp.profile.vah, label: long ? "等回測價值區下緣 VAL（成交量分布）" : "等反彈至價值區上緣 VAH（成交量分布）" },
+      { price: vp.profile.poc, label: "等回測控制點 POC（成交量分布）" },
+    ];
+    for (const e of entries) {
+      const pullback = long ? e.price < mid : e.price > mid;
+      const near = isNearEntry({ price: e.price, distance_pct: mid > 0 ? ((e.price - mid) / mid) * 100 : Infinity }, mid, atr);
+      if (pullback && near && fresh(entryCandidates, e.price)) entryCandidates.push({ price: round(e.price), label: e.label, pullback: true });
+    }
+    const targets: Array<{ price: number; label: string }> = [
+      { price: vp.profile.poc, label: "控制點 POC（成交量分布：價格常回到成交最密集處）" },
+      { price: long ? vp.profile.vah : vp.profile.val, label: long ? "價值區上緣 VAH（成交量分布）" : "價值區下緣 VAL（成交量分布）" },
+      ...vp.nakedPocs.map((p) => ({ price: p, label: "裸 POC（尚未回測的前段控制點，磁吸位）" })),
+    ];
+    for (const t of targets) {
+      const ahead = long ? t.price > mid : t.price < mid;
+      if (ahead && fresh(tpCandidates, t.price)) tpCandidates.push({ price: round(t.price), label: t.label });
+    }
+  }
 
   return { entryCandidates, slCandidates, tpCandidates };
 }
