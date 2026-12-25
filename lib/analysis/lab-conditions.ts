@@ -557,6 +557,28 @@ export const CONDITIONS: Condition[] = [
     test: (c, i, d) => side(d, c.close[i], c.ema20[i]) && side(d, c.ema20[i], c.ema50[i]),
   },
   {
+    id: "autocorr-trend",
+    label: "日報酬 lag-1 自相關 > 0.1（趨勢延續環境）",
+    rationale: "量化統計的行情性質：近 60 根報酬正自相關時，順勢打法才有統計基礎；負自相關的市場回踩不會延續",
+    family: "趨勢",
+    test: (c, i) => {
+      if (i < 61) return false;
+      const rets: number[] = [];
+      for (let k = i - 59; k <= i; k++) {
+        if (!(c.close[k - 1] > 0)) return false;
+        rets.push(c.close[k] / c.close[k - 1] - 1);
+      }
+      const m = rets.reduce((a, b) => a + b, 0) / rets.length;
+      let num = 0;
+      let den = 0;
+      for (let k = 0; k < rets.length; k++) {
+        den += (rets[k] - m) ** 2;
+        if (k > 0) num += (rets[k] - m) * (rets[k - 1] - m);
+      }
+      return den > 0 && num / den > 0.1;
+    },
+  },
+  {
     id: "ema50-side",
     label: "站在 EMA50 正確側",
     rationale: "最寬鬆的趨勢過濾，回測分層的第三層就是它",
@@ -978,6 +1000,47 @@ export const CONDITIONS: Condition[] = [
     rationale: "成交量遠高於近期均值，代表大額參與者進場 —— 外匯現貨無量，會自動不成立",
     family: "量能",
     test: (c, i) => c.volRatio[i] >= 2,
+  },
+  {
+    id: "cvd-trend",
+    label: "累積 delta 近 10 根同向（CVD 淨買／淨賣）",
+    rationale: "K 棒近似的訂單流：量 ×（收盤位置 − 0.5）累加，近 10 根合計占總量 >15% 才算有方向 —— 讓實驗室去驗證訂單流，而不是信它",
+    family: "量能",
+    test: (c, i, d) => {
+      if (i < 10) return false;
+      let delta = 0;
+      let effort = 0;
+      for (let k = i - 9; k <= i; k++) {
+        const v = c.candles[k]?.volume;
+        const pos = c.closePos[k];
+        if (typeof v !== "number" || !(v > 0) || !Number.isFinite(pos)) return false;
+        delta += v * (2 * pos - 1);
+        effort += v;
+      }
+      if (!(effort > 0)) return false;
+      const share = delta / effort;
+      return d === "long" ? share > 0.15 : share < -0.15;
+    },
+  },
+  {
+    id: "pullback-light-volume",
+    label: "回檔量縮（逆勢 K 棒量 ≤ 0.8× 順勢量）",
+    rationale: "健康回踩沒有人反向參與；近 12 根裡逆方向 K 棒的均量低於順方向的八成",
+    family: "量能",
+    test: (c, i, d) => {
+      if (i < 12) return false;
+      const withTrend: number[] = [];
+      const counter: number[] = [];
+      for (let k = i - 11; k <= i; k++) {
+        const v = c.candles[k]?.volume;
+        if (typeof v !== "number" || !(v > 0)) return false;
+        const up = c.close[k] >= c.open[k];
+        ((d === "long") === up ? withTrend : counter).push(v);
+      }
+      if (withTrend.length < 4 || counter.length < 3) return false;
+      const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
+      return mean(counter) <= 0.8 * mean(withTrend);
+    },
   },
   {
     id: "close-strength",

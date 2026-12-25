@@ -1,3 +1,4 @@
+import { isAdmin } from "@/lib/auth";
 import { buildSignalFor } from "@/lib/signal-builder";
 import { storeScan } from "@/lib/scan";
 import { registerCustomSymbol } from "@/lib/server-symbols";
@@ -94,14 +95,19 @@ export async function POST(request: Request) {
     // every time the user actually looks at the symbol. Registration is what
     // puts it on the board, in the hourly sweep, under the monitor, and in
     // the lab. Best-effort and non-fatal: the scan is the job.
-    await registerCustomSymbol({
-      symbol,
-      label,
-      yahooSymbol,
-      stooqSymbol,
-      cotContractCode,
-      gdeltQuery,
-    }).catch(() => undefined);
+    // Only the owner adds to the roster: a stranger's scan still answers,
+    // but cannot put symbols on the board, the sweep or the monitor.
+    const owner = isAdmin(request);
+    if (owner) {
+      await registerCustomSymbol({
+        symbol,
+        label,
+        yahooSymbol,
+        stooqSymbol,
+        cotContractCode,
+        gdeltQuery,
+      }).catch(() => undefined);
+    }
 
     // Header first, stored second — see the note in /api/signal/[symbol].
     const merged = { ...(await storedApiKeys().catch(() => ({}))), ...userKeys };
@@ -109,11 +115,13 @@ export async function POST(request: Request) {
     // Stored like every scheduled scan, so the board, the monitor and the
     // history see custom symbols too. Best-effort: a deployment without a
     // database still gets its on-demand card.
-    const stored = await storeScan(signal).catch(
-      (err: unknown): { storeError: string | null } => ({
-        storeError: err instanceof Error ? err.message : String(err),
-      }),
-    );
+    const stored = owner
+      ? await storeScan(signal).catch(
+          (err: unknown): { storeError: string | null } => ({
+            storeError: err instanceof Error ? err.message : String(err),
+          }),
+        )
+      : { storeError: null };
     return json({ ...signal, store_error: stored.storeError ?? undefined });
   } catch (err) {
     return json(

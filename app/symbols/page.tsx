@@ -1,5 +1,7 @@
 "use client";
 
+import { adminHeaders } from "@/lib/admin-client";
+
 import { useCallback, useEffect, useState } from "react";
 import {
   loadCustomSymbols,
@@ -91,7 +93,7 @@ export default function SymbolsPage() {
       try {
         const res = await fetch("/api/notify/config", {
           method: "POST",
-          headers: { "content-type": "application/json" },
+          headers: adminHeaders({ "content-type": "application/json" }),
           body: JSON.stringify({ CUSTOM_SYMBOLS: JSON.stringify(next) }),
         });
         if (!res.ok) {

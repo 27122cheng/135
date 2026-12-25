@@ -1,5 +1,7 @@
 "use client";
 
+import { adminHeaders } from "@/lib/admin-client";
+
 import { useEffect, useState } from "react";
 import { COMMODITIES } from "@/types/signal";
 import { loadCustomSymbols } from "@/lib/custom-symbols";
@@ -78,7 +80,7 @@ export function JournalForm({
     try {
       const res = await fetch("/api/journal", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: adminHeaders({ "content-type": "application/json" }),
         body: JSON.stringify({
           signal_id: null,
           symbol,

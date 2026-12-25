@@ -7,6 +7,10 @@ import type { AppliedIntervention } from "./journal";
 // Type-only, so it is erased at compile time and the modules stay acyclic at
 // runtime: thesis.ts imports this file's types, this file imports only its type.
 import type { Thesis } from "@/lib/analysis/thesis";
+import type { ContextRecord } from "@/lib/journal/context-record";
+import type { OrderFlowSummary } from "@/lib/analysis/order-flow";
+import type { QuantStats } from "@/lib/analysis/quant";
+import type { MarketDepth } from "@/lib/analysis/market-depth";
 
 /**
  * H4 / D1 / W1 only. Intraday below 4h is deliberately out of scope: the free
@@ -46,6 +50,19 @@ export interface BiasItem {
    * one falls back to dimension+factor, which can only ever merge with itself.
    */
   key?: string;
+  /**
+   * 因子驗證的規則代號 — which historically backtested rule produced this
+   * item (see lib/analysis/factor-validation.ts). Distinct from `key`:
+   * several rules can share one dedupe key (three crowding readings are one
+   * vote) and still each need their own track record.
+   */
+  rule?: string;
+  /**
+   * 候選方向 — for a rule that must prove itself before it votes (see
+   * PROOF_GATED_RULES): the direction it would vote. The item ships at
+   * weight 0 / neutral and only takes this direction once its record is valid.
+   */
+  candidateDirection?: "long" | "short";
 }
 
 export type EntryStructureType =
@@ -75,6 +92,11 @@ export interface EntryStructure {
   strength: 1 | 2 | 3;
   /** 距進場價百分比 */
   distance_pct: number;
+  /**
+   * 過去守住的比例 — measured on the level's own history (see
+   * lib/analysis/level-reliability.ts). Optional: rows written before it lack it.
+   */
+  reliability?: { touches: number; held: number; broke: number; rate: number | null };
 }
 
 /** 進場到停利路徑上的「反向」障礙 — 只用來擺 TP，不影響等級 */
@@ -232,6 +254,14 @@ export interface TradePlan {
    */
   fallback_reason?: string | null;
   /**
+   * 進場方式 — how the pullback is taken. "limit": a resting order at the
+   * entry, filled on the touch. "confirm": the touch arms it; the entry is
+   * taken only once a completed bar closes back on the trade's side of the
+   * level, at that close. Chosen per plan by the managed backtest: whichever
+   * paid better on this geometry. Absent means limit (rows from before).
+   */
+  entry_style?: "limit" | "confirm";
+  /**
    * 波段變體 — the same analysis at the larger horizon, offered beside the
    * 當沖 plan rather than replacing it. Levels with their own backtest, not a
    * second monitored trade; absent when the larger timeframe's trend does not
@@ -317,6 +347,8 @@ export interface PlanBacktest {
    * assumption can be argued with rather than believed.
    */
   costPct?: number;
+  /** Unconditioned walk of the same geometry — see lib/analysis/backtest.ts withBaseline. */
+  baseline?: { resolved: number; hitRate: number | null; expectancyR: number | null } | null;
 }
 
 export interface TradeSignal {
@@ -473,6 +505,34 @@ export interface TradeSignal {
    * for this symbol yet.
    */
   forward_evidence?: ForwardEvidence | null;
+  /**
+   * 情境實績 — what the system's own real trades in this signal's situation
+   * (confidence band, regime, session, grade) have paid, and whether that
+   * record forbids the entry. See lib/journal/context-record.ts. Null until
+   * the journal holds real rows with context markers.
+   */
+  context_record?: ContextRecord | null;
+  /**
+   * 面向學習 — which dimensions had their weight halved this time for lack
+   * of predictive value on the book's own trades, and why. See
+   * lib/journal/dimension-accuracy.ts. Null when nothing was scaled.
+   */
+  dimension_learning?: { scaled: BiasDimension[]; notes: string[] } | null;
+  /**
+   * 訂單流 — bar-approximated delta, CVD, divergence, absorption, climax,
+   * pullback volume. See lib/analysis/order-flow.ts; null without bars.
+   */
+  order_flow?: OrderFlowSummary | null;
+  /**
+   * 量化統計 — vol regime, extension, autocorrelation, momentum, expected
+   * move, and the plan's unconditional base rate. See lib/analysis/quant.ts.
+   */
+  quant?: QuantStats | null;
+  /**
+   * 大戶動向・財報・盤面 — the split CFTC reports, the earnings calendar and
+   * US market internals, in lines. See lib/analysis/market-depth.ts.
+   */
+  market_depth?: MarketDepth | null;
   data_gaps: string[];
 }
 
@@ -519,6 +579,27 @@ export interface LabGate {
   out_of_sample_trades: number;
   /** True when this gate is what withdrew an otherwise-enterable plan. */
   blocked: boolean;
+  /**
+   * 採用後的實績 — the condition's own forward record since it was adopted.
+   * `probation` means that record has turned negative over a real sample:
+   * the gate then stops blocking on it and it stops voting, until it is
+   * re-verified. Absent when the ledger holds nothing since adoption.
+   */
+  health?: { resolved: number; hitRate: number | null; expectancyR: number | null; probation: boolean } | null;
+  /**
+   * 依行情分類 — the market type on the gate's newest bar and the adopted
+   * combination's record in it. `no-edge` means the record there is flat or
+   * negative over enough trades, and the gate reads as unmet. Absent on
+   * adoptions made before the breakdown existed.
+   */
+  regime?: {
+    current: "trending" | "transitional" | "ranging";
+    label: string;
+    trades: number;
+    hitRate: number | null;
+    expectancyR: number | null;
+    verdict: "edge" | "no-edge" | "thin";
+  } | null;
 }
 
 /** Shape of a row in the Supabase `signals` table (see supabase/schema.sql). */

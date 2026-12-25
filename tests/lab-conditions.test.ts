@@ -210,6 +210,31 @@ const idOf = (id: string) => CONDITIONS.find((c) => c.id === id)!;
   ];
   check("a volume climax is recognised where the feed reports volume",
     idOf("volume-climax").test(buildContext(spiky), 40, "long"));
+
+  // 訂單流 — ten bars closing at their highs on volume is net buying.
+  const buying = [
+    ...Array.from({ length: 40 }, (_, i) => bar(100, 102, 98, 100, i, 1000)),
+    ...Array.from({ length: 10 }, (_, i) => bar(100 + i, 102.5 + i, 99.5 + i, 102.3 + i, 40 + i, 1500)),
+  ];
+  const bctx = buildContext(buying);
+  check("CVD trend reads net buying on strong closes", idOf("cvd-trend").test(bctx, 49, "long"));
+  check("and not net selling", !idOf("cvd-trend").test(bctx, 49, "short"));
+  check("CVD needs volume", !idOf("cvd-trend").test(ctx, 59, "long"));
+  // 回檔量縮 — counter bars on a third of the volume.
+  const light = [
+    ...Array.from({ length: 40 }, (_, i) => bar(100, 102, 98, 100, i, 1000)),
+    ...Array.from({ length: 12 }, (_, i) => (i % 3 === 2 ? bar(101, 101.5, 99.5, 100, 40 + i, 400) : bar(100, 102, 99.5, 101, 40 + i, 1200))),
+  ];
+  check("light pullback volume is recognised", idOf("pullback-light-volume").test(buildContext(light), 51, "long"));
+  check("and needs volume too", !idOf("pullback-light-volume").test(ctx, 59, "long"));
+}
+
+// ── 量化：自相關 ─────────────────────────────────────────────────
+{
+  const trendy = series(120, (i) => 100 + i * 0.5 + (i % 10 < 5 ? i % 10 : 10 - (i % 10)) * 0.6);
+  const zig = series(120, (i) => 100 + (i % 2 ? 1 : -1));
+  check("alternating returns are not a trend regime", !idOf("autocorr-trend").test(buildContext(zig), 119, "long"));
+  check("the condition is direction-agnostic", idOf("autocorr-trend").test(buildContext(trendy), 119, "long") === idOf("autocorr-trend").test(buildContext(trendy), 119, "short"));
 }
 
 // ── position conditions ───────────────────────────────────────────

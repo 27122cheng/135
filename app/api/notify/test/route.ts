@@ -1,3 +1,4 @@
+import { adminGate } from "@/lib/auth";
 import { notifyAll, notifyStatus } from "@/lib/notify";
 import { configuredMinGrade } from "@/lib/notify/alert";
 import { json } from "@/lib/json-response";
@@ -22,10 +23,8 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  const cronSecret = process.env.CRON_SECRET;
-  if (cronSecret && request.headers.get("authorization") !== `Bearer ${cronSecret}`) {
-    return json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const denied = adminGate(request);
+  if (denied) return denied;
 
   const configured = (await notifyStatus()).filter((c) => c.configured);
   if (configured.length === 0) {

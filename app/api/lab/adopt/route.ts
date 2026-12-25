@@ -1,3 +1,4 @@
+import { adminGate } from "@/lib/auth";
 import { findInstrument } from "@/lib/server-symbols";
 import { fetchDeepD1, fetchDeepH4 } from "@/lib/data-sources/deep-history";
 import { VERIFY_FLOOR, runLab } from "@/lib/analysis/lab";
@@ -120,6 +121,8 @@ async function persist(list: LabAdoption[]): Promise<void> {
 
 /** POST /api/lab/adopt — body { symbol, direction, ids, timeframe? }. */
 export async function POST(request: Request) {
+  const denied = adminGate(request);
+  if (denied) return denied;
   let body: Record<string, unknown>;
   try {
     body = (await request.json()) as Record<string, unknown>;
@@ -195,6 +198,8 @@ export async function POST(request: Request) {
 
 /** DELETE /api/lab/adopt?symbol=&direction= — 撤銷. Always allowed: removing a gate cannot create a trade the other gates would refuse. */
 export async function DELETE(request: Request) {
+  const denied = adminGate(request);
+  if (denied) return denied;
   const params = new URL(request.url).searchParams;
   const symbol = params.get("symbol")?.toUpperCase() ?? "";
   const direction = params.get("direction") === "short" ? "short" : "long";

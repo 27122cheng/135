@@ -1,5 +1,7 @@
 "use client";
 
+import { adminHeaders } from "@/lib/admin-client";
+
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { loadUserKeys } from "@/lib/user-keys-client";
@@ -146,13 +148,19 @@ export default function SetupPage() {
     try {
       const res = await fetch("/api/setup", {
         method: "POST",
-        headers: secret ? { authorization: `Bearer ${secret}` } : {},
+        headers: secret ? { authorization: `Bearer ${secret}` } : adminHeaders(),
       });
       const body = await res.json();
       if (res.ok && body.ready) setTableResult("資料表已就緒");
       else if (res.status === 409) setTableResult(body.error);
       else if (res.status === 401) setTableResult("401 —— 已設定 CRON_SECRET，請在最下方貼上");
-      else setTableResult(body.error ?? `${body.failed ?? "?"} 個語句失敗`);
+      else
+        setTableResult(
+          body.error ??
+            (Array.isArray(body.errors) && body.errors[0]?.error
+              ? `${body.failed ?? "?"} 個語句失敗：${body.errors[0].error}`
+              : `${body.failed ?? "?"} 個語句失敗`),
+        );
       await refresh();
     } catch {
       setTableResult("建立失敗");
@@ -182,7 +190,7 @@ export default function SetupPage() {
         method: "POST",
         headers: {
           "content-type": "application/json",
-          ...(secret ? { authorization: `Bearer ${secret}` } : {}),
+          ...(secret ? { authorization: `Bearer ${secret}` } : adminHeaders()),
         },
         body: JSON.stringify(payload),
       });
@@ -251,7 +259,7 @@ export default function SetupPage() {
     try {
       const res = await fetch("/api/notify/test", {
         method: "POST",
-        headers: secret ? { authorization: `Bearer ${secret}` } : {},
+        headers: secret ? { authorization: `Bearer ${secret}` } : adminHeaders(),
       });
       const body = await res.json();
       if (res.ok) setTestResult(`已送出：${(body.sent ?? []).join("、") || "無"}`);

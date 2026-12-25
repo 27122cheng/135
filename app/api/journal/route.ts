@@ -1,3 +1,4 @@
+import { adminGate } from "@/lib/auth";
 import { getSignalStore } from "@/lib/db";
 import { partitionJournal, quarantineNote, usableJournal } from "@/lib/journal/quarantine";
 import { computeSeverity } from "@/lib/journal/severity";
@@ -65,6 +66,9 @@ function num(value: unknown): number | null {
  * something a caller typed.
  */
 export async function POST(request: Request) {
+  // The journal is what the learning reads: a fake entry is a fake lesson.
+  const denied = adminGate(request);
+  if (denied) return denied;
   const store = getSignalStore();
   if (!store) {
     return json({ error: "未設定資料庫，無法寫入交易日誌" }, { status: 501 });

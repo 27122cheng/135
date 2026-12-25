@@ -1,5 +1,7 @@
 "use client";
 
+import { adminHeaders, loadAdminSecret, saveAdminSecret } from "@/lib/admin-client";
+
 import { useEffect, useState } from "react";
 import { loadUserKeys, saveUserKeys, userKeyHeaders, type UserKeys } from "@/lib/user-keys-client";
 import type { UserSettableKey } from "@/lib/api-key-names";
@@ -266,7 +268,7 @@ function CostSection() {
       const payload = Object.keys(next).length > 0 ? JSON.stringify(next) : "";
       const res = await fetch("/api/notify/config", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: adminHeaders({ "content-type": "application/json" }),
         body: JSON.stringify({ TRADING_COSTS_OVERRIDE: payload }),
       });
       const body = (await res.json()) as { error?: string };
@@ -365,6 +367,66 @@ function CostSection() {
   );
 }
 
+/**
+ * 管理密碼 — the CRON_SECRET, typed once and kept in this browser. Every
+ * write on the site (alert settings, lab adoptions, the journal, custom
+ * symbols) sends it; without a configured secret the server refuses writes.
+ */
+function AdminSection() {
+  const [value, setValue] = useState("");
+  const [status, setStatus] = useState<{ configured: boolean; valid: boolean } | null>(null);
+  const check = async () => {
+    try {
+      const res = await fetch("/api/admin/check", { headers: adminHeaders(), cache: "no-store" });
+      setStatus((await res.json()) as { configured: boolean; valid: boolean });
+    } catch {
+      setStatus(null);
+    }
+  };
+  useEffect(() => {
+    setValue(loadAdminSecret());
+    void check();
+  }, []);
+  const save = async () => {
+    saveAdminSecret(value);
+    await check();
+  };
+  const tone = !status ? "border-neutral-800" : !status.configured ? "border-red-500/40 bg-red-500/[0.05]" : status.valid ? "border-emerald-500/40 bg-emerald-500/[0.05]" : "border-amber-500/40 bg-amber-500/[0.05]";
+  return (
+    <section className={`mb-5 rounded-xl border p-4 ${tone}`}>
+      <h2 className="text-sm font-medium text-neutral-200">管理密碼</h2>
+      <p className="mt-1 text-[11px] leading-relaxed text-neutral-400">
+        網站的所有寫入（通知設定、實驗室採用、交易日誌、自訂商品）都需要這個密碼，也就是 Vercel 環境變數 <code>CRON_SECRET</code> 的值。
+        只存在這台裝置的瀏覽器。
+      </p>
+      <div className="mt-2 flex gap-2">
+        <input
+          type="password"
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          placeholder="CRON_SECRET"
+          className="min-w-0 flex-1 rounded-lg border border-neutral-700 bg-neutral-950 px-2.5 py-1.5 text-sm text-neutral-100"
+          autoComplete="off"
+        />
+        <button type="button" onClick={() => void save()} className="rounded-lg border border-neutral-700 px-3 py-1.5 text-sm text-neutral-200 hover:bg-neutral-800">
+          儲存
+        </button>
+      </div>
+      <p className="mt-2 text-[11px]">
+        {!status ? (
+          <span className="text-neutral-500">檢查中…</span>
+        ) : !status.configured ? (
+          <span className="text-red-300">伺服器尚未設定 CRON_SECRET：所有寫入都被拒絕。請到 Vercel → Settings → Environment Variables 加上 CRON_SECRET 並 Redeploy。</span>
+        ) : status.valid ? (
+          <span className="text-emerald-300">密碼正確，這台裝置可以修改設定。</span>
+        ) : (
+          <span className="text-amber-300">伺服器已設定 CRON_SECRET，但這裡的密碼不對或還沒填。</span>
+        )}
+      </p>
+    </section>
+  );
+}
+
 export default function SettingsPage() {
   const [keys, setKeys] = useState<UserKeys>({});
   const [saved, setSaved] = useState(false);
@@ -419,7 +481,7 @@ export default function SettingsPage() {
     try {
       const res = await fetch("/api/notify/config", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: adminHeaders({ "content-type": "application/json" }),
         body: JSON.stringify(payload),
       });
       if (!res.ok) {
@@ -515,6 +577,8 @@ export default function SettingsPage() {
   return (
     <main className="mx-auto max-w-2xl px-4 py-5">
       <SiteNav title="API 金鑰設定" />
+
+      <AdminSection />
 
       <SizingSection />
       <CostSection />
