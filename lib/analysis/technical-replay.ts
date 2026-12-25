@@ -17,7 +17,10 @@ import type { RuleEvent } from "./factor-validation";
 
 export const WINDOW = 400;
 export const STEP = 5;
-export const TECH_RULES = ["tech-structure", "tech-ema-stack", "tech-ema-partial", "tech-rsi-divergence", "tech-macd", "tech-weekly"];
+export const TECH_RULES = [
+  "tech-structure", "tech-ema-stack", "tech-ema-partial", "tech-rsi-divergence", "tech-macd", "tech-weekly",
+  "prof-shape", "prof-acceptance", "prof-poc-migration", "prof-tail", "prof-poc-migration-fade",
+];
 
 export function weeklyFromDaily(d1: Candle[]): Candle[] {
   const out: Candle[] = [];
@@ -62,5 +65,8 @@ export function technicalRuleEvents(d1: Candle[]): Record<string, RuleEvent[]> {
       out[item.rule].push({ time: last.time, direction: item.direction });
     }
   }
+  // Candidates ship at weight 0, so they never fire above; their record is
+  // the mirror of the rule they invert.
+  out["prof-poc-migration-fade"] = out["prof-poc-migration"].map((e) => ({ time: e.time, direction: e.direction === "long" ? "short" : "long" }));
   return out;
 }

@@ -1,6 +1,7 @@
 import type { BiasItem, EntryStructure, PathObstacle, Timeframe } from "@/types/signal";
 import type { Candle } from "../data-sources/ohlcv";
 import { levelReliability } from "./level-reliability";
+import { readProfile, type ProfileReading } from "./volume-profile";
 import { efficiencyRatio, ema, findSwingPoints, macd, rsi, strengthFromTouches, countTouches } from "./indicators";
 import { candleSignals, falseBreakSignal, unfilledGapSignal } from "./candles";
 import { clusterSwings, collectSwings, describeLevel, levelTolerance, type PriceLevel } from "./levels";
@@ -16,6 +17,8 @@ export interface TechnicalResult {
   entryStructures: EntryStructure[];
   pathObstacles: PathObstacle[];
   atrD1: number | null;
+  /** 成交量分布 — the D1 20-bar profile; null without enough bars. */
+  profile?: ProfileReading | null;
 }
 
 function round(n: number): number {
@@ -272,6 +275,101 @@ export function analyzeTechnical(
     gaps.push("D1 K棒不足（需 ≥30 根）以進行技術面分析");
   }
 
+  // 成交量分布 / Market Profile — on D1, so the weekly technical replay
+  // validates these votes per instrument like every other technical rule.
+  // The three directional readings share one dedupe key: shape, acceptance
+  // and POC migration are three views of one auction and count as one vote.
+  // The tail is a separate fact (a rejection at an extreme) with its own key.
+  const profile = d1 && d1.length >= 45 ? readProfile(d1, 20, computeAtrLocal(d1)) : null;
+  if (profile) {
+    const src = profile.profile.source === "volume" ? "D1 成交量分布" : "D1 TPO 分布（無集中成交量，以時間計）";
+    const shapeDir =
+      profile.shape === "P" || profile.shape === "trend-up" ? "long" : profile.shape === "b" || profile.shape === "trend-down" ? "short" : null;
+    if (shapeDir) {
+      biasItems.push({
+        dimension: "技術面",
+        key: "volume-profile",
+        rule: "prof-shape",
+        factor: `分布形態：${profile.shapeLabel}`,
+        direction: shapeDir,
+        weight: 1,
+        evidence: profile.lines[1],
+        source: src,
+      });
+    }
+    if (profile.acceptance !== "inside") {
+      biasItems.push({
+        dimension: "技術面",
+        key: "volume-profile",
+        rule: "prof-acceptance",
+        factor: `收盤${profile.acceptance === "above" ? "在價值區上方（價格被接受於高位）" : "在價值區下方（價格被接受於低位）"}`,
+        direction: profile.acceptance === "above" ? "long" : "short",
+        weight: 1,
+        evidence: profile.lines[1],
+        source: src,
+      });
+    }
+    if (profile.pocMigration === "up" || profile.pocMigration === "down") {
+      biasItems.push({
+        dimension: "技術面",
+        key: "volume-profile",
+        rule: "prof-poc-migration",
+        factor: `POC ${profile.pocMigration === "up" ? "上移" : "下移"}（價值跟著${profile.pocMigration === "up" ? "往上" : "往下"}走）`,
+        direction: profile.pocMigration === "up" ? "long" : "short",
+        weight: 1,
+        evidence: profile.lines.find((l) => l.startsWith("POC 遷移")) ?? "",
+        source: src,
+      });
+    }
+    // 反向讀法候選 — value migrating up can mean the move is spent (EURUSD's
+    // ten-year record: −13.4 pt, z −3.1). Same rule as the crowding trend
+    // reading: a candidate at weight 0 that votes only where its own record
+    // on that instrument is valid.
+    if (profile.pocMigration === "up" || profile.pocMigration === "down") {
+      biasItems.push({
+        dimension: "技術面",
+        key: "volume-profile",
+        rule: "prof-poc-migration-fade",
+        factor: `POC ${profile.pocMigration === "up" ? "上移" : "下移"}的反向讀法：價值遷移後回歸（候選規則，歷史驗證有效前不投票）`,
+        direction: "neutral",
+        weight: 0,
+        candidateDirection: profile.pocMigration === "up" ? "short" : "long",
+        evidence: profile.lines.find((l) => l.startsWith("POC 遷移")) ?? "",
+        source: src,
+      });
+    }
+    if (profile.tail) {
+      biasItems.push({
+        dimension: "技術面",
+        key: "profile-tail",
+        rule: "prof-tail",
+        factor: `${profile.tail.side === "bottom" ? "下方買方尾部（低檔被快速拒絕）" : "上方賣方尾部（高檔被快速拒絕）"}`,
+        direction: profile.tail.side === "bottom" ? "long" : "short",
+        weight: 1,
+        evidence: profile.lines.find((l) => l.includes("尾部")) ?? "",
+        source: src,
+      });
+    }
+    const info = [
+      profile.shape === "D" ? "D 形平衡：在價值區邊緣反向操作、POC 為中軸" : null,
+      profile.shape === "double" ? "雙重分布：以中間低量節點為多空分界" : null,
+      profile.poor.high ? "平頂未完成拍賣（上方易被回補）" : null,
+      profile.poor.low ? "平底未完成拍賣（下方易被回補）" : null,
+      profile.nakedPocs.length > 0 ? `裸 POC ${profile.nakedPocs.length} 個（磁吸位）` : null,
+    ].filter((x): x is string => x !== null);
+    if (info.length > 0) {
+      biasItems.push({
+        dimension: "技術面",
+        key: "profile-info",
+        factor: `成交量分布：${info.join("；")}`,
+        direction: "neutral",
+        weight: 0,
+        evidence: profile.lines.slice(1).join("；"),
+        source: src,
+      });
+    }
+  }
+
   // W1 anchor — the timeframe above must get a voice, or "higher timeframe
   // first" is a slogan the vote table doesn't implement. One coarse reading:
   // price vs W1 EMA20 AND the latest weekly swing pair agreeing = weight 1;
@@ -451,5 +549,34 @@ export function analyzeTechnical(
     if (r.touches > 0) st.reliability = r;
   }
 
-  return { biasItems, entryStructures, pathObstacles, atrD1 };
+  // 分布重疊 — a structure that coincides with a profile reference level is
+  // tagged, not double-counted: the entry score is a sum of strengths, and a
+  // second structure at the same price would inflate it without new evidence.
+  if (profile) {
+    const tol = (atrForLevels ?? computeAtrLocal(d1 ?? []) ?? profile.profile.step) * 0.3;
+    const refs: Array<{ price: number; tag: string }> = [
+      { price: profile.profile.poc, tag: "POC" },
+      { price: profile.profile.vah, tag: "價值區上緣 VAH" },
+      { price: profile.profile.val, tag: "價值區下緣 VAL" },
+      ...profile.nakedPocs.map((p) => ({ price: p, tag: "裸 POC" })),
+    ];
+    for (const st of entryStructures) {
+      const hit = refs.find((r) => Math.abs(r.price - st.price) <= tol);
+      if (hit) st.profile_tag = hit.tag;
+    }
+  }
+
+  return { biasItems, entryStructures, pathObstacles, atrD1, profile };
+}
+
+/** ATR(14) of a series, local so the profile does not depend on the caller passing one. */
+function computeAtrLocal(candles: Candle[]): number | null {
+  if (candles.length < 15) return null;
+  let sum = 0;
+  for (let i = candles.length - 14; i < candles.length; i++) {
+    const c = candles[i];
+    const prev = candles[i - 1].close;
+    sum += Math.max(c.high - c.low, Math.abs(c.high - prev), Math.abs(c.low - prev));
+  }
+  return sum / 14;
 }

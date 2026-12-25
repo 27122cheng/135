@@ -1014,6 +1014,7 @@ async function buildSignalForSymbol(
     downgrades,
     order_flow: orderFlow.summary,
     market_depth: marketDepth.depth,
+    volume_profile: technical.profile ?? null,
     quant: withPlan(quantBase, d1?.candles, direction, tradePlan),
     data_gaps: dedupedGaps,
   };

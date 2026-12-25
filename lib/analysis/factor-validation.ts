@@ -35,7 +35,7 @@ import { BREADTH_PCT, HY_TIGHTEN, HY_WIDEN, VIX_INVERTED } from "./internals";
  * Rules that add a vote rather than qualify one: they ship at weight 0 and
  * vote only where their own record is valid. Everything else only subtracts.
  */
-export const PROOF_GATED_RULES = new Set(["cot-fast-crowding-trend", "cot-noncomm-crowding-trend"]);
+export const PROOF_GATED_RULES = new Set(["cot-fast-crowding-trend", "cot-noncomm-crowding-trend", "prof-poc-migration-fade"]);
 
 export const MIN_N = 20;
 /**

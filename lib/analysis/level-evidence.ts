@@ -40,6 +40,7 @@ export function levelEvidence(signal: TradeSignal): LevelEvidence | null {
     entry.push(
       `結構：${nearest.timeframe} ${nearest.type} ${fmt(nearest.price)}（距 ${nearest.distance_pct}%，測試 ${nearest.strength} 次` +
         (rel && rel.rate !== null ? `，過去守住 ${rel.rate}%（${rel.held}/${rel.held + rel.broke}）` : "") +
+        (nearest.profile_tag ? `，與成交量分布 ${nearest.profile_tag} 重疊` : "") +
         ")",
     );
     const second = structures[1];
@@ -56,6 +57,13 @@ export function levelEvidence(signal: TradeSignal): LevelEvidence | null {
       : "方式：限價掛單，回踩即成交（此格局回測限價較好）",
   );
   if (signal.lab_gate?.met) entry.push(`實驗室：已採用條件成立（${signal.lab_gate.labels.join("＋")}）`);
+  const vp = signal.volume_profile;
+  if (vp) {
+    entry.push(
+      `分布：${vp.shape === "D" ? "D 形平衡" : vp.shape === "P" ? "P 形" : vp.shape === "b" ? "b 形" : vp.shape === "double" ? "雙重分布" : "趨勢分布"}，` +
+        `收盤${vp.acceptance === "above" ? "在價值區上方" : vp.acceptance === "below" ? "在價值區下方" : "在價值區內"}（POC ${fmt(vp.profile.poc)}）`,
+    );
+  }
   const playbook = signal.thesis?.playbook;
   if (playbook) entry.push(`打法：${playbook.regimeLabel} → ${playbook.label}`);
 
@@ -86,6 +94,11 @@ export function levelEvidence(signal: TradeSignal): LevelEvidence | null {
   if (bt && bt.conditioned && base && base.expectancyR !== null && bt.expectancyR !== null) {
     const edge = Math.round((bt.expectancyR - base.expectancyR) * 100) / 100;
     target.push(`條件優勢：${edge > 0 ? "+" : ""}${edge}R（本條件 ${bt.expectancyR}R vs 全部 K 棒 ${base.expectancyR}R）`);
+  }
+  const magnets = (signal.volume_profile?.nakedPocs ?? []).filter((x) => (dir === "long" ? x > p.entry! : x < p.entry!));
+  if (magnets.length > 0) {
+    const nearestMagnet = magnets.sort((a, b) => Math.abs(a - p.entry!) - Math.abs(b - p.entry!))[0];
+    target.push(`磁吸：裸 POC ${fmt(nearestMagnet)} 在${dir === "long" ? "上方" : "下方"}尚未回測${(dir === "long" ? nearestMagnet <= p.take_profit! : nearestMagnet >= p.take_profit!) ? "（在目標之前，價格常先到這裡）" : ""}`);
   }
   if (dist > 0 && tDist / dist >= 2) target.push("之後：觸及先平一半，剩餘半倉追蹤停損");
 

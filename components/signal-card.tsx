@@ -2,6 +2,7 @@ import Link from "next/link";
 import { EntryChecklistStrip } from "@/components/entry-checklist";
 import { QuantFlowCard } from "@/components/quant-flow-card";
 import { MarketDepthCard } from "@/components/market-depth-card";
+import { VolumeProfileCard } from "@/components/volume-profile-card";
 import { OrderTicket } from "@/components/order-ticket";
 import { levelEvidence } from "@/lib/analysis/level-evidence";
 import { TRADE_MIN_EXPECTANCY_R } from "@/lib/analysis/floors";
@@ -1505,6 +1506,9 @@ export function SignalCard({ signal }: { signal: TradeSignal }) {
           calendar, and US market internals. */}
       <MarketDepthCard signal={signal} />
 
+      {/* 成交量分布 — POC, value area, shape, tails, naked POCs. */}
+      <VolumeProfileCard signal={signal} />
+
       {/* 學習狀態 — one strip: lab, stop-loss learning, context, dimensions.
           Detail for each lives on /lab and /review; the gate's own checklist
           and the applied interventions are kept below, collapsed. */}
@@ -1689,6 +1693,7 @@ export function SignalCard({ signal }: { signal: TradeSignal }) {
                     {s.role === "support" ? "支撐" : "壓力"}
                   </span>
                   <span className="ml-1.5 text-amber-500">{"★".repeat(s.strength)}</span>
+                  {s.profile_tag && <span className="ml-1.5 text-violet-300">≈ {s.profile_tag}</span>}
                   {s.reliability && s.reliability.rate !== null && (
                     <span className={`ml-1.5 ${s.reliability.rate >= 60 ? "text-emerald-400/80" : s.reliability.rate < 50 ? "text-red-400/80" : "text-neutral-500"}`}>
                       守住 {s.reliability.rate}%（{s.reliability.held}/{s.reliability.held + s.reliability.broke}）

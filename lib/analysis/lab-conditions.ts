@@ -1,3 +1,4 @@
+import { buildProfile, type Profile } from "./volume-profile";
 import type { Candle } from "../data-sources/ohlcv";
 import { ema, macd, rsi } from "./indicators";
 
@@ -547,6 +548,19 @@ const side = (direction: "long" | "short", value: number, threshold: number) =>
 const inZone = (price: number, low: number, high: number) =>
   Number.isFinite(low) && Number.isFinite(high) && price >= low && price <= high;
 
+/** 成交量分布 per bar, memoised per context: one 20-bar profile ending at each bar asked for. */
+const profileMemo = new WeakMap<LabContext, Map<number, Profile | null>>();
+function profileAt(c: LabContext, i: number): Profile | null {
+  if (i < 20) return null;
+  let m = profileMemo.get(c);
+  if (!m) {
+    m = new Map();
+    profileMemo.set(c, m);
+  }
+  if (!m.has(i)) m.set(i, buildProfile(c.candles.slice(i - 19, i + 1)));
+  return m.get(i) ?? null;
+}
+
 export const CONDITIONS: Condition[] = [
   // ── 趨勢 / 動能: what the system already believed ────────────────
   {
@@ -1040,6 +1054,43 @@ export const CONDITIONS: Condition[] = [
       if (withTrend.length < 4 || counter.length < 3) return false;
       const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
       return mean(counter) <= 0.8 * mean(withTrend);
+    },
+  },
+  {
+    id: "profile-above-value",
+    label: "收盤在前 20 根價值區外（多：VAH 之上／空：VAL 之下）",
+    rationale: "成交量分布的「接受」：價格離開價值區並站穩，代表新的價值正在形成；外匯以 TPO（時間）計",
+    family: "位置",
+    test: (c, i, d) => {
+      const p = profileAt(c, i - 1);
+      return p !== null && (d === "long" ? c.close[i] > p.vah : c.close[i] < p.val);
+    },
+  },
+  {
+    id: "profile-value-edge",
+    label: "回測價值區邊緣守住（多：觸及 VAL 收回／空：觸及 VAH 收回）",
+    rationale: "D 形平衡市場在價值區邊緣反向：觸及邊緣後收回區內，等於拍賣拒絕離開價值",
+    family: "位置",
+    test: (c, i, d) => {
+      const p = profileAt(c, i - 1);
+      if (!p) return false;
+      return d === "long" ? c.low[i] <= p.val && c.close[i] > p.val : c.high[i] >= p.vah && c.close[i] < p.vah;
+    },
+  },
+  {
+    id: "profile-tail",
+    label: "分布尾部（多：下方買方尾部／空：上方賣方尾部）",
+    rationale: "極端價位只有零星成交：一邊被快速拒絕，常是短期轉折的痕跡",
+    family: "型態",
+    test: (c, i, d) => {
+      const p = profileAt(c, i);
+      if (!p) return false;
+      const peak = Math.max(...p.bins);
+      const thin = (v: number) => v <= peak * 0.15;
+      const n = p.bins.length;
+      const bottom = thin(p.bins[0]) && thin(p.bins[1]) && !(thin(p.bins[n - 1]) && thin(p.bins[n - 2]));
+      const top = thin(p.bins[n - 1]) && thin(p.bins[n - 2]) && !(thin(p.bins[0]) && thin(p.bins[1]));
+      return d === "long" ? bottom : top;
     },
   },
   {

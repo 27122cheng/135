@@ -11,6 +11,7 @@ import type { ContextRecord } from "@/lib/journal/context-record";
 import type { OrderFlowSummary } from "@/lib/analysis/order-flow";
 import type { QuantStats } from "@/lib/analysis/quant";
 import type { MarketDepth } from "@/lib/analysis/market-depth";
+import type { ProfileReading } from "@/lib/analysis/volume-profile";
 
 /**
  * H4 / D1 / W1 only. Intraday below 4h is deliberately out of scope: the free
@@ -97,6 +98,8 @@ export interface EntryStructure {
    * lib/analysis/level-reliability.ts). Optional: rows written before it lack it.
    */
   reliability?: { touches: number; held: number; broke: number; rate: number | null };
+  /** 與成交量分布重疊 — the profile reference level this structure sits on (POC, VAH, VAL, 裸 POC). */
+  profile_tag?: string;
 }
 
 /** 進場到停利路徑上的「反向」障礙 — 只用來擺 TP，不影響等級 */
@@ -533,6 +536,8 @@ export interface TradeSignal {
    * US market internals, in lines. See lib/analysis/market-depth.ts.
    */
   market_depth?: MarketDepth | null;
+  /** 成交量分布 / Market Profile — see lib/analysis/volume-profile.ts. */
+  volume_profile?: ProfileReading | null;
   data_gaps: string[];
 }
 

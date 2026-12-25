@@ -52,6 +52,7 @@ export function signalExtras(signal: TradeSignal): Record<string, unknown> {
     order_flow: signal.order_flow ?? null,
     quant: signal.quant ?? null,
     market_depth: signal.market_depth ?? null,
+    volume_profile: signal.volume_profile ?? null,
   };
 }
 
