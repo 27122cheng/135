@@ -1,3 +1,4 @@
+import { adminGate } from "@/lib/auth";
 import { json } from "@/lib/json-response";
 import { fetchJson } from "@/lib/data-sources/http";
 import { getSetting } from "@/lib/settings";
@@ -20,7 +21,11 @@ export const dynamic = "force-dynamic";
  * parameter and never returns it, so the id can be looked up without the secret
  * ever travelling anywhere it is not already.
  */
-export async function GET() {
+export async function GET(request: Request) {
+  // getUpdates returns the names and ids of everyone who messaged the bot,
+  // and consuming it is part of configuring alerts: owner only.
+  const denied = adminGate(request);
+  if (denied) return denied;
   const token = (await getSetting("TELEGRAM_BOT_TOKEN"))?.trim();
   if (!token) {
     return json(

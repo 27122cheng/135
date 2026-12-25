@@ -37,6 +37,7 @@ jobs:
                 --write-out "%{http_code}" \
                 "$APP_URL/api/lab/auto?symbol=$symbol&direction=$direction&run=1") || status="000"
               echo "HTTP $status"
+              if [ "$status" = "401" ]; then echo "::error::HTTP 401：網站的 CRON_SECRET 和 GitHub secret CRON_SECRET 不一致（或 GitHub 這邊沒設）。到 GitHub → Settings → Secrets and variables → Actions 設成和 Vercel 相同的值。"; exit 1; fi
               head -c 600 "/tmp/$symbol-$direction.json"; echo
               echo "::endgroup::"
             done
@@ -58,6 +59,7 @@ jobs:
               --write-out "%{http_code}" \
               "$APP_URL/api/lab/factors?symbol=$symbol&run=1") || status="000"
             echo "HTTP $status"
+            if [ "$status" = "401" ]; then echo "::error::HTTP 401：網站的 CRON_SECRET 和 GitHub secret CRON_SECRET 不一致（或 GitHub 這邊沒設）。到 GitHub → Settings → Secrets and variables → Actions 設成和 Vercel 相同的值。"; exit 1; fi
             head -c 600 "/tmp/factors-$symbol.json"; echo
             echo "::endgroup::"
           done

@@ -57,9 +57,8 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  // Same gate as /api/setup and /api/refresh. When CRON_SECRET is unset the
-  // endpoint is open — which is why /setup says so in plain sight rather than
-  // leaving it to be discovered.
+  // Admin only, and refused outright while CRON_SECRET is unset — these are
+  // the alert credentials (see lib/auth.ts).
   const denied = adminGate(request);
   if (denied) return denied;
 

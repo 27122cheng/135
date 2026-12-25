@@ -242,7 +242,7 @@ export default function SetupPage() {
   async function findChatId() {
     setBusy("chat");
     try {
-      const res = await fetch("/api/notify/chat-id");
+      const res = await fetch("/api/notify/chat-id", { headers: secret ? { authorization: `Bearer ${secret}` } : adminHeaders() });
       const body = await res.json();
       setChatId(body);
       if (typeof body.chatId === "number") setChatIdInput(String(body.chatId));

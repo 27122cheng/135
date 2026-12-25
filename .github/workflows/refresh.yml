@@ -68,6 +68,10 @@ jobs:
               --write-out "%{http_code}" \
               "$APP_URL/api/refresh?symbol=$symbol") || status="000"
 
+            if [ "$status" = "401" ]; then
+              echo "::error::HTTP 401：網站的 CRON_SECRET 和 GitHub secret CRON_SECRET 不一致（或 GitHub 這邊沒設）。到 GitHub → Settings → Secrets and variables → Actions 設成和 Vercel 相同的值。"
+              exit 1
+            fi
             if [ "$status" = "200" ]; then
               echo "ok"
               # Enough to include the per-symbol gap lines — the whole point

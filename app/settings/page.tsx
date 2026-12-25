@@ -673,7 +673,7 @@ function AiTestPanel() {
     setRunning(true);
     setError(null);
     try {
-      const res = await fetch("/api/ai-test", { method: "POST", headers: userKeyHeaders() });
+      const res = await fetch("/api/ai-test", { method: "POST", headers: adminHeaders(userKeyHeaders()) });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
       setRows(data.results as AiTestRow[]);

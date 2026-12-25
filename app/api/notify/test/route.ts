@@ -10,9 +10,8 @@ export const dynamic = "force-dynamic";
  * seconds instead of waiting up to four hours for the next scheduled run that
  * happens to clear the grade floor.
  *
- * Gated the same way as /api/setup: a bearer token when `CRON_SECRET` is set,
- * otherwise open — the worst an unauthenticated caller can do is send *the
- * owner* a message saying the channel works, which is noise, not a leak.
+ * POST is admin only (lib/auth.ts adminGate): refused while CRON_SECRET is
+ * unset, so nobody but the owner can make the bot send.
  */
 export async function GET() {
   return json({

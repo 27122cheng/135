@@ -1,3 +1,4 @@
+import { isAdmin } from "@/lib/auth";
 import { testAIProviders } from "@/lib/ai";
 import { parseUserKeyHeader, withUserKeys } from "@/lib/api-keys";
 import { storedApiKeys } from "@/lib/settings";
@@ -11,11 +12,14 @@ export const maxDuration = 60;
  *
  * Uses the same key layering as a scan — stored keys first, the browser's
  * own keys over them — so the result describes what an actual analysis would
- * see, from either the browser or the schedule. Costs a few tokens per press;
- * no auth beyond that, because the caller is spending their own keys.
+ * see, from either the browser or the schedule. Costs a few tokens per press.
+ * The stored (server) keys are included only for the owner (admin bearer);
+ * anyone else tests just the keys they sent.
  */
 export async function POST(request: Request) {
-  const stored = await storedApiKeys().catch(() => ({}) as Record<string, string>);
+  // The server's stored keys are the owner's quota: a stranger tests only
+  // the keys they sent themselves.
+  const stored = isAdmin(request) ? await storedApiKeys().catch(() => ({}) as Record<string, string>) : ({} as Record<string, string>);
   const merged = { ...stored, ...parseUserKeyHeader(request.headers.get("x-user-keys")) };
   try {
     // Two viewpoints, because "金鑰都設置了但顯示未設置" is exactly the

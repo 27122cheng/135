@@ -1,3 +1,6 @@
+import { isAdmin } from "@/lib/auth";
+import { getSignalStore } from "@/lib/db";
+import { cooldownRemaining } from "@/lib/scan-cooldown";
 import { publicStore } from "@/lib/db/public-store";
 import { findInstrument } from "@/lib/server-symbols";
 import { parseUserKeyHeader } from "@/lib/api-keys";
@@ -49,6 +52,23 @@ export async function GET(request: Request) {
   const meta = symbol ? await findInstrument(symbol) : null;
   if (!meta) {
     return json({ error: `Unknown symbol ${symbol ?? ""}` }, { status: 404 });
+  }
+
+  if (!isAdmin(request)) {
+    const store = getSignalStore();
+    const latest = store ? (await store.latestPerSymbol().catch(() => [])).find((r) => r.symbol === meta.symbol) : undefined;
+    const wait = cooldownRemaining(latest);
+    if (latest && wait !== null) {
+      return json({
+        signal: latest,
+        stored: true,
+        storeError: null,
+        db: publicStore(),
+        releases: [],
+        serverKeys: [],
+        reused: { reason: "cooldown", retryInSec: wait },
+      });
+    }
   }
 
   try {

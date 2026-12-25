@@ -1,5 +1,7 @@
 "use client";
 
+import { adminHeaders } from "@/lib/admin-client";
+
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import type { BoardRow } from "@/app/api/board/route";
@@ -476,7 +478,7 @@ export default function BoardPage() {
             // most expensive possible way to say nothing.
             const res = await fetch(`/api/scan?symbol=${row.symbol}`, {
               cache: "no-store",
-              headers: userKeyHeaders(),
+              headers: adminHeaders(userKeyHeaders()),
               signal: timeoutSignal(SCAN_TIMEOUT_MS),
             });
             // Read as text first. A Vercel function that blows its 60-second

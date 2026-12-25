@@ -80,7 +80,7 @@ export default function Home() {
             signal: controller.signal,
           })
         : await fetch(`/api/scan?symbol=${selected}`, {
-            headers: keyHeaders,
+            headers: adminHeaders(keyHeaders),
             signal: controller.signal,
           });
       const text = await res.text();
@@ -95,6 +95,10 @@ export default function Home() {
       const signalData = (data as { signal?: TradeSignal }).signal ?? (data as TradeSignal);
       setSignal(signalData);
       setStale(false);
+      const reused = (data as { reused?: { retryInSec: number } }).reused;
+      if (reused) {
+        setError(`這是 ${Math.max(1, Math.round((5 * 60 - reused.retryInSec) / 60))} 分鐘內剛掃過的結果（未輸入管理密碼時每 5 分鐘最多重算一次，約 ${Math.ceil(reused.retryInSec / 60)} 分鐘後可重新計算）`);
+      }
       // The board checks this; this page silently didn't — so a scan whose
       // *write* failed showed its fresh numbers here, and the moment you
       // navigated away and back, the database served the old row again:
