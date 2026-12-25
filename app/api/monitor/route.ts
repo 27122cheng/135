@@ -1,3 +1,4 @@
+import { cronGate } from "@/lib/auth";
 import { COMMODITIES } from "@/types/signal";
 import { allInstruments } from "@/lib/server-symbols";
 import { getSignalStore, type MonitorRow, type TrackedPlan } from "@/lib/db";
@@ -218,10 +219,8 @@ export const maxDuration = 60;
  * be mistaken for a live feed.
  */
 export async function GET(request: Request) {
-  const cronSecret = process.env.CRON_SECRET;
-  if (cronSecret && request.headers.get("authorization") !== `Bearer ${cronSecret}`) {
-    return json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const denied = cronGate(request);
+  if (denied) return denied;
 
   const store = getSignalStore();
   if (!store) {

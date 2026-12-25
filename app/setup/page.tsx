@@ -1,5 +1,7 @@
 "use client";
 
+import { adminHeaders } from "@/lib/admin-client";
+
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { loadUserKeys } from "@/lib/user-keys-client";
@@ -146,7 +148,7 @@ export default function SetupPage() {
     try {
       const res = await fetch("/api/setup", {
         method: "POST",
-        headers: secret ? { authorization: `Bearer ${secret}` } : {},
+        headers: secret ? { authorization: `Bearer ${secret}` } : adminHeaders(),
       });
       const body = await res.json();
       if (res.ok && body.ready) setTableResult("資料表已就緒");
@@ -188,7 +190,7 @@ export default function SetupPage() {
         method: "POST",
         headers: {
           "content-type": "application/json",
-          ...(secret ? { authorization: `Bearer ${secret}` } : {}),
+          ...(secret ? { authorization: `Bearer ${secret}` } : adminHeaders()),
         },
         body: JSON.stringify(payload),
       });
@@ -257,7 +259,7 @@ export default function SetupPage() {
     try {
       const res = await fetch("/api/notify/test", {
         method: "POST",
-        headers: secret ? { authorization: `Bearer ${secret}` } : {},
+        headers: secret ? { authorization: `Bearer ${secret}` } : adminHeaders(),
       });
       const body = await res.json();
       if (res.ok) setTestResult(`已送出：${(body.sent ?? []).join("、") || "無"}`);

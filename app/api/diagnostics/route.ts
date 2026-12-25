@@ -206,6 +206,10 @@ export async function GET() {
       store === "none"
         ? "未設定資料庫，/history 與排程寫入無法使用（即時查詢不受影響）。"
         : null,
+      env.CRON_SECRET
+        ? null
+        : "未設定 CRON_SECRET：為了安全，所有設定與資料寫入（通知、實驗室採用、交易日誌、自訂商品）都已停用，" +
+          "排程端點也對外開放。請在 Vercel 加上 CRON_SECRET 並 Redeploy，GitHub secret 與外部排程用同一個值。",
     ].filter(Boolean),
   });
 }

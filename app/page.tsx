@@ -1,5 +1,7 @@
 "use client";
 
+import { adminHeaders } from "@/lib/admin-client";
+
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { COMMODITIES, type CommodityMeta, type TradeSignal } from "@/types/signal";
 import { CommodityList } from "@/components/commodity-list";
@@ -73,7 +75,7 @@ export default function Home() {
       const res = customEntry
         ? await fetch("/api/signal/custom", {
             method: "POST",
-            headers: { "content-type": "application/json", ...keyHeaders },
+            headers: adminHeaders({ "content-type": "application/json", ...keyHeaders }),
             body: JSON.stringify(customEntry),
             signal: controller.signal,
           })

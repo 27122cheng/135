@@ -1,5 +1,7 @@
 "use client";
 
+import { adminHeaders } from "@/lib/admin-client";
+
 import { useCallback, useEffect, useState } from "react";
 import { COMMODITIES } from "@/types/signal";
 import { loadCustomSymbols } from "@/lib/custom-symbols";
@@ -235,7 +237,7 @@ function AutoAdoptionPanel({ onChanged }: { onChanged: () => void }) {
   const save = async (patch: { strict?: boolean; floor?: number }) => {
     setBusy(true);
     try {
-      await fetch("/api/lab/auto", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(patch) });
+      await fetch("/api/lab/auto", { method: "POST", headers: adminHeaders({ "content-type": "application/json" }), body: JSON.stringify(patch) });
       await load();
       onChanged();
     } finally {
@@ -341,7 +343,7 @@ export default function LabPage() {
   const advance = useCallback(async () => {
     setAdvancing(true);
     try {
-      await fetch(`/api/lab/forward?symbol=${symbol}`, { method: "POST" });
+      await fetch(`/api/lab/forward?symbol=${symbol}`, { method: "POST", headers: adminHeaders() });
       await loadForward();
     } finally {
       setAdvancing(false);
@@ -376,7 +378,7 @@ export default function LabPage() {
       try {
         const res = await fetch("/api/lab/adopt", {
           method: "POST",
-          headers: { "content-type": "application/json" },
+          headers: adminHeaders({ "content-type": "application/json" }),
           body: JSON.stringify({ symbol, direction, ids, timeframe }),
         });
         const body = (await res.json()) as AdoptResponse & { error?: string };
@@ -401,7 +403,7 @@ export default function LabPage() {
       setBusy(true);
       setNotice(null);
       try {
-        const res = await fetch(`/api/lab/adopt?symbol=${s}&direction=${d}`, { method: "DELETE" });
+        const res = await fetch(`/api/lab/adopt?symbol=${s}&direction=${d}`, { method: "DELETE", headers: adminHeaders() });
         const body = (await res.json()) as AdoptResponse & { error?: string };
         if (!res.ok) setNotice(body.error ?? "撤銷失敗");
         else {

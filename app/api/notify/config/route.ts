@@ -1,3 +1,4 @@
+import { adminGate } from "@/lib/auth";
 import { json } from "@/lib/json-response";
 import { isSettableKey, setSetting, settingsStatus, SETTABLE_KEYS } from "@/lib/settings";
 import { getSignalStore } from "@/lib/db";
@@ -59,10 +60,8 @@ export async function POST(request: Request) {
   // Same gate as /api/setup and /api/refresh. When CRON_SECRET is unset the
   // endpoint is open — which is why /setup says so in plain sight rather than
   // leaving it to be discovered.
-  const cronSecret = process.env.CRON_SECRET;
-  if (cronSecret && request.headers.get("authorization") !== `Bearer ${cronSecret}`) {
-    return json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const denied = adminGate(request);
+  if (denied) return denied;
 
   let body: unknown;
   try {

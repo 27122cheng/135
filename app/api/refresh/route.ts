@@ -1,7 +1,9 @@
+import { publicStore } from "@/lib/db/public-store";
+import { cronGate } from "@/lib/auth";
 import { COMMODITIES } from "@/types/signal";
 import { loadServerCustomSymbols } from "@/lib/server-symbols";
 import { groupDataGaps } from "@/lib/data-gaps";
-import { describeStore, getSignalStore } from "@/lib/db";
+import { getSignalStore } from "@/lib/db";
 import { notifyAll } from "@/lib/notify";
 import type { IngestedRelease } from "@/lib/analysis/data-release";
 import { runScan, storeScan } from "@/lib/scan";
@@ -26,13 +28,8 @@ export const maxDuration = 60;
  * to exceed 60s on Hobby — the workflow loops instead.
  */
 export async function GET(request: Request) {
-  const cronSecret = process.env.CRON_SECRET;
-  if (cronSecret) {
-    const auth = request.headers.get("authorization");
-    if (auth !== `Bearer ${cronSecret}`) {
-      return json({ error: "Unauthorized" }, { status: 401 });
-    }
-  }
+  const denied = cronGate(request);
+  if (denied) return denied;
 
   const store = getSignalStore();
   if (!store) {
@@ -229,7 +226,7 @@ export async function GET(request: Request) {
       // The host this sweep wrote to. Compared across runs (and against the
       // board's own `db` field) this catches a database that rotates per
       // deployment — the failure where every write "succeeds" and none survive.
-      db: describeStore(),
+      db: publicStore(),
       pruned: pruned && (pruned.signals > 0 || pruned.cache > 0) ? pruned : undefined,
       results,
       newReleases: [...new Set(releases.map((f) => `${f.release.label} ${f.period}`))],

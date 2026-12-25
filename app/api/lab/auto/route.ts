@@ -1,3 +1,4 @@
+import { adminGate, cronGate } from "@/lib/auth";
 import { findInstrument } from "@/lib/server-symbols";
 import { fetchDeepD1, fetchDeepH4 } from "@/lib/data-sources/deep-history";
 import { runLab } from "@/lib/analysis/lab";
@@ -64,12 +65,11 @@ async function persist(store: NonNullable<ReturnType<typeof getSignalStore>>, li
 }
 
 export async function POST(request: Request) {
-  const cronSecret = process.env.CRON_SECRET;
   const url = new URL(request.url);
   const run = url.searchParams.get("run") === "1";
-  if (run && cronSecret && request.headers.get("authorization") !== `Bearer ${cronSecret}`) {
-    return json({ error: "Unauthorized" }, { status: 401 });
-  }
+  // A run computes from market data (cron); a settings change is configuration (admin).
+  const denied = run ? cronGate(request) : adminGate(request);
+  if (denied) return denied;
   const store = getSignalStore();
   if (!store) return json({ error: "未設定資料庫" }, { status: 501 });
 

@@ -1,3 +1,4 @@
+import { cronGate } from "@/lib/auth";
 import { neon } from "@neondatabase/serverless";
 import { directNeonUrl } from "@/lib/db";
 import { REQUIRED_TABLES, schemaStatements } from "@/lib/db/schema";
@@ -83,10 +84,8 @@ export async function POST(request: Request) {
     );
   }
 
-  const cronSecret = process.env.CRON_SECRET;
-  if (cronSecret && request.headers.get("authorization") !== `Bearer ${cronSecret}`) {
-    return json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const denied = cronGate(request);
+  if (denied) return denied;
   // No once-only lock anymore. The old rule refused to run once every table
   // existed, which was built before the schema carried `alter table … add
   // column if not exists` migrations — and it produced the worst loop this

@@ -1,5 +1,7 @@
 "use client";
 
+import { adminHeaders } from "@/lib/admin-client";
+
 import { useCallback, useEffect, useState } from "react";
 import { COMMODITIES } from "@/types/signal";
 import { loadCustomSymbols } from "@/lib/custom-symbols";
@@ -536,7 +538,7 @@ function SetupButton({ onDone }: { onDone: () => void }) {
     setState("running");
     setDetail(null);
     try {
-      const res = await fetch("/api/setup", { method: "POST" });
+      const res = await fetch("/api/setup", { method: "POST", headers: adminHeaders() });
       const data = await res.json();
       if (!res.ok || !data.ready) {
         throw new Error(data.error ?? data.errors?.[0]?.error ?? `HTTP ${res.status}`);

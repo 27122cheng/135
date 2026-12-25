@@ -1,3 +1,4 @@
+import { cronGate } from "@/lib/auth";
 import { COMMODITIES } from "@/types/signal";
 import { allInstruments } from "@/lib/server-symbols";
 import { summariseForward } from "@/lib/analysis/lab-forward";
@@ -61,6 +62,8 @@ export async function GET(request: Request) {
  * because the candles are already cached by the scan that just ran.
  */
 export async function POST(request: Request) {
+  const denied = cronGate(request);
+  if (denied) return denied;
   const store = getSignalStore();
   if (!store) return json({ error: "未設定資料庫，前進實驗無法記錄" }, { status: 501 });
 

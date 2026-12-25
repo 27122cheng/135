@@ -1,6 +1,6 @@
+import { publicStore } from "@/lib/db/public-store";
 import { findInstrument } from "@/lib/server-symbols";
 import { parseUserKeyHeader } from "@/lib/api-keys";
-import { describeStore } from "@/lib/db";
 import { runScan, storeScan } from "@/lib/scan";
 import { json } from "@/lib/json-response";
 
@@ -69,7 +69,7 @@ export async function GET(request: Request) {
       storeError,
       // Which database took the write — so a scan that stores and a board that
       // stays stale can be compared by host instead of by guesswork.
-      db: describeStore(),
+      db: publicStore(),
       releases: scan.releases.map((f) => `${f.release.label} ${f.period}`),
       // Which keys the *server* holds, as opposed to the ones this browser
       // sent. When the two differ, the scheduled run and this one are working

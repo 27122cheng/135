@@ -1,4 +1,5 @@
-import { describeStore, getSignalStore } from "@/lib/db";
+import { publicStore } from "@/lib/db/public-store";
+import { getSignalStore } from "@/lib/db";
 import { readLatest } from "@/lib/latest-signals";
 import { allInstruments } from "@/lib/server-symbols";
 import { toBoardRow } from "@/lib/board-row";
@@ -118,7 +119,7 @@ export async function GET(request: Request) {
       // deployments (or between a workflow log and a phone screenshot), every
       // "successful write that never shows up" is explained at once: the
       // platform is minting a database branch per deployment.
-      db: describeStore(),
+      db: publicStore(),
       // 系統健康 — when the two clocks last ticked. A board with no sign of
       // its scheduler is indistinguishable from one that stopped yesterday.
       health: await (async () => {

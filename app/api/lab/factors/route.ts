@@ -1,3 +1,4 @@
+import { cronGate } from "@/lib/auth";
 import { getSignalStore } from "@/lib/db";
 import { findInstrument, loadServerCustomSymbols } from "@/lib/server-symbols";
 import { FUNDAMENTALS_CONFIG } from "@/config/fundamentals";
@@ -16,10 +17,8 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  const cronSecret = process.env.CRON_SECRET;
-  if (cronSecret && request.headers.get("authorization") !== `Bearer ${cronSecret}`) {
-    return json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const denied = cronGate(request);
+  if (denied) return denied;
   const store = getSignalStore();
   if (!store) return json({ error: "未設定資料庫" }, { status: 501 });
   const symbol = new URL(request.url).searchParams.get("symbol")?.toUpperCase() ?? "";
